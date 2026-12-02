@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151c24">
+  <title>Segway Controller</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/scope.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner"><h1>Segway Controller</h1><span id="connection" class="connection">Connecting</span>
+      <button id="estop" class="danger" data-action="estop" disabled>Emergency stop</button></div>
+  </header>
+  <main>
+    <nav class="tabs" aria-label="Views">
+      <button data-view="drive" aria-current="page">Drive</button>
+      <button data-view="pid">PID tuning</button>
+      <button data-view="scope">Oscilloscope</button>
+      <button data-view="system">System</button>
+    </nav>
+    <div class="notice" aria-live="polite"><span id="fault"></span><span id="message"></span><span id="calibration-status"></span></div>
+
+    <section id="drive" class="view">
+      <div class="drive-layout">
+        <article class="card control-card">
+          <h2>Drive control</h2>
+          <div class="button-row">
+            <button class="primary" data-action="enableDrive" disabled>Enable manual driving</button>
+            <button data-action="disableDrive" disabled>Disable manual driving</button>
+          </div>
+          <p id="drive-help" class="muted">Manual driving becomes available after the robot is balancing.</p>
+          <div id="joystick" class="joystick" role="group" tabindex="0" aria-label="Driving joystick. Use arrow keys or drag.">
+            <div class="joystick-axis horizontal"></div><div class="joystick-axis vertical"></div>
+            <div class="joystick-handle" id="joystick-handle"></div>
+          </div>
+          <div class="button-row">
+            <button id="arm-balance" data-action="arm" disabled>Arm balance</button>
+            <button data-action="stop" disabled>Disarm</button>
+          </div>
+          <div class="button-row">
+            <button id="auto-balance" data-action="autoBalance" aria-pressed="false" disabled>Automatic self-balancing</button>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-heading"><h2>Balance status</h2><span id="balance-state">Waiting for ESP32</span></div>
+          <dl class="readings">
+            <div><dt>Forward/back inclination</dt><dd data-reading="Angle" data-unit="°">—</dd></div>
+            <div><dt>Sideways inclination</dt><dd data-reading="SideTilt" data-unit="°">—</dd></div>
+            <div><dt>Active setpoint</dt><dd data-reading="Setpoint" data-unit="°">—</dd></div>
+            <div><dt>Neutral angle</dt><dd data-reading="NeutralAngle" data-unit="°">—</dd></div>
+            <div><dt>Driving offset</dt><dd data-reading="DriveOffset" data-unit="°">—</dd></div>
+            <div><dt>Balance error</dt><dd data-reading="Error" data-unit="°">—</dd></div>
+            <div><dt>Balance correction</dt><dd data-reading="BalanceCorrection">—</dd></div>
+            <div><dt>Steering correction</dt><dd data-reading="SteeringCorrection">—</dd></div>
+            <div><dt>Angular velocity</dt><dd data-reading="Rate" data-unit="°/s">—</dd></div>
+            <div><dt>Control frequency</dt><dd data-reading="LoopHz" data-unit="Hz" data-decimals="0">—</dd></div>
+            <div><dt>Left motor</dt><dd data-reading="Left">—</dd></div>
+            <div><dt>Right motor</dt><dd data-reading="Right">—</dd></div>
+            <div><dt>Left PWM duty</dt><dd data-reading="LeftPwm" data-scale="100" data-decimals="1" data-unit="%">—</dd></div>
+            <div><dt>Right PWM duty</dt><dd data-reading="RightPwm" data-scale="100" data-decimals="1" data-unit="%">—</dd></div>
+            <div><dt>PID controller</dt><dd id="active-controller">—</dd></div>
+            <div><dt>Motor driver</dt><dd id="active-motor">—</dd></div>
+            <div id="battery-reading" hidden><dt>Battery</dt><dd data-reading="Battery" data-unit="V">—</dd></div>
+          </dl>
+        </article>
+      </div>
+      <article class="card">
+        <h2>Driving limits</h2>
+        <form id="motion-form" class="form-grid" autocomplete="off"></form>
+        <div class="button-row">
+          <button class="primary" data-form="motion-form" data-action="tune" disabled>Apply driving limits</button>
+          <button data-action="calibrate" disabled>Calibrate IMU</button>
+          <button data-action="zero" disabled>Set upright zero</button>
+          <button data-action="captureNeutral" disabled>Capture neutral angle</button>
+        </div>
+      </article>
+    </section>
+
+    <section id="pid" class="view" hidden>
+      <article class="card">
+        <div class="card-heading"><h2>PID gains and limits</h2><span id="pid-name">—</span></div>
+        <form id="pid-form" class="form-grid" autocomplete="off"></form>
+        <p id="pid-capabilities" class="muted"></p>
+        <div class="button-row">
+          <button class="primary" data-form="pid-form" data-action="tune" disabled>Apply PID settings</button>
+          <button data-action="resetIntegral" disabled>Reset integral</button>
+          <button data-action="reset" disabled>Reset controller</button>
+        </div>
+      </article>
+      <article class="card" id="analogue-card">
+        <details><summary>Analogue hardware</summary>
+          <p id="analogue-status" class="muted"></p><dl id="analogue-readings" class="readings"></dl>
+        </details>
+      </article>
+      <article class="card">
+        <h2>Configuration storage</h2>
+        <div class="button-row"><button data-action="save" disabled>Save to ESP32</button>
+          <button data-action="load" disabled>Load from ESP32</button>
+          <button data-action="defaults" disabled>Restore defaults</button>
+          <button id="download-settings" disabled>Download JSON</button></div>
+      </article>
+    </section>
+
+    <section id="scope" class="view" hidden>
+      <article class="card scope-card" id="scope-panel">
+        <div class="card-heading"><h2>Signal traces</h2><button id="fullscreen">Full screen</button></div>
+        <div class="scope-tools">
+          <button id="pause">Pause</button>
+          <button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button>
+          <label>Window <input id="window" type="number" min="1" max="60" value="10"> s</label>
+          <label>Pan <input id="pan" type="range" min="0" max="60" step=".1" value="0"></label>
+          <button id="clear-chart">Clear chart</button>
+        </div>
+        <div id="charts"></div>
+        <div class="scope-tools sample-tools">
+          <form id="sample-form" class="form-grid" autocomplete="off"></form>
+          <button data-action="telemetryRate" data-form="sample-form" disabled>Apply rate</button>
+        </div>
+        <details><summary>Signals and measurements</summary>
+          <div id="signal-list"></div>
+        </details>
+      </article>
+      <article class="card">
+        <div class="card-heading"><h2>Data logger</h2><span id="record-status">Idle</span></div>
+        <div class="button-row">
+          <button id="record-start" class="primary" disabled>Start recording</button>
+          <button id="record-stop" disabled>Stop</button><button id="record-clear">Clear</button>
+          <button id="record-download" disabled>Download CSV</button>
+        </div>
+      </article>
+    </section>
+
+    <section id="system" class="view" hidden>
+      <article class="card">
+        <div class="card-heading"><h2>System configuration</h2><span id="firmware">—</span></div>
+        <form id="system-form" autocomplete="off"></form>
+        <div class="button-row">
+          <button class="primary" data-form="system-form" data-action="configure" disabled>Apply system settings</button>
+          <button data-action="save" disabled>Save to ESP32</button>
+          <button data-action="calibrate" disabled>Calibrate IMU</button>
+          <button data-action="zero" disabled>Set upright zero</button>
+        </div>
+        <p id="motor-capabilities" class="muted"></p>
+      </article>
+      <article class="card" id="simulation-card" hidden>
+        <h2>Simulation input</h2>
+        <form id="simulation-form" class="form-grid" autocomplete="off"></form>
+        <div class="button-row"><button class="primary" data-form="simulation-form" data-action="configure" disabled>Apply simulation settings</button>
+          <button data-action="restartWave" disabled>Restart waveform</button>
+          <button data-action="disturb" disabled>Inject disturbance</button></div>
+      </article>
+      <article class="card">
+        <h2>Diagnostics</h2>
+        <dl class="readings">
+          <div><dt>Control execution</dt><dd data-reading="LoopUs" data-unit="µs" data-decimals="0">—</dd></div>
+          <div><dt>Control timing error</dt><dd data-reading="Jitter" data-unit="µs" data-decimals="0">—</dd></div>
+          <div><dt>Missed deadlines</dt><dd data-reading="Deadlines" data-decimals="0">—</dd></div>
+          <div><dt>IMU transfer</dt><dd data-reading="ImuUs" data-unit="µs" data-decimals="0">—</dd></div>
+          <div><dt>Telemetry frequency</dt><dd data-reading="TelemetryHz" data-unit="Hz">—</dd></div>
+          <div><dt>Dropped telemetry slots</dt><dd data-reading="Dropped" data-decimals="0">—</dd></div>
+        </dl>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

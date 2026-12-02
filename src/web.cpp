@@ -1,0 +1,509 @@
+#include "web.h"
+#include "board.h"
+#include <Arduino.h>
+#include <LittleFS.h>
+#include <WiFi.h>
+#include <cJSON.h>
+#include <esp_netif.h>
+#include <esp_wifi.h>
+#include <cstring>
+#include <memory>
+#include <type_traits>
+
+namespace {
+using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+using JsonText = std::unique_ptr<char, decltype(&cJSON_free)>;
+
+const cJSON* field(const cJSON* o, const char* name) { return cJSON_GetObjectItemCaseSensitive(o, name); }
+
+cJSON* number(float value) {
+    return std::isfinite(value) ? cJSON_CreateNumber(value) : cJSON_CreateNull();
+}
+
+cJSON* encodeSettings(const Settings& s) {
+    auto* root = cJSON_CreateObject();
+    if (!root) return nullptr;
+    const auto add = [](cJSON* o) {
+        return [o](const char* name, auto value, double, double) {
+            if constexpr (std::is_same_v<decltype(value), bool>) cJSON_AddBoolToObject(o, name, value);
+            else cJSON_AddNumberToObject(o, name, static_cast<double>(value));
+        };
+    };
+    settingFields(s, add(root));
+    pidFields(s.digital, add(cJSON_AddObjectToObject(root, "digital")));
+    pidFields(s.analog, add(cJSON_AddObjectToObject(root, "analog")));
+    pidFields(s.simulated, add(cJSON_AddObjectToObject(root, "simulation")));
+    return root;
+}
+
+bool readPatch(const cJSON* json, Settings& settings, Action action) {
+    if (!cJSON_IsObject(json)) return false;
+    unsigned known = 0;
+    bool ok = true;
+    const auto decode = [&](const char* name, auto& target, double minimum, double maximum) {
+        const auto* item = field(json, name);
+        if (!item) return;
+        ++known;
+        using T = std::decay_t<decltype(target)>;
+        if constexpr (std::is_same_v<T, bool>) {
+            if (!cJSON_IsBool(item)) ok = false;
+            else target = cJSON_IsTrue(item);
+        } else {
+            const double v = cJSON_GetNumberValue(item);
+            if (!cJSON_IsNumber(item) || !std::isfinite(v) || v < minimum || v > maximum ||
+                (!std::is_floating_point_v<T> && v != std::floor(v))) {
+                ok = false;
+            } else target = static_cast<T>(v);
+        }
+    };
+    if (action == Action::Tune) {
+        pidFields(settings.pid(), decode);
+        decode("trim", settings.motion.trim, -8, 8);
+        decode("driveAngle", settings.motion.driveAngle, 0, 10);
+        decode("steering", settings.motion.steering, 0, .5);
+        decode("setpointSlew", settings.motion.setpointSlew, 1, 120);
+        decode("returnSlew", settings.motion.returnSlew, 1, 120);
+    } else if (action == Action::TelemetryRate) {
+        decode("telemetryHz", settings.telemetryHz, 5, 50);
+    } else if (action == Action::AutoBalance) {
+        if (!field(json, "autoBalance")) return false;
+        decode("autoBalance", settings.safety.autoBalance, 0, 1);
+    } else {
+        settingFields(settings, decode);
+    }
+    return ok && known == static_cast<unsigned>(cJSON_GetArraySize(json)) && validSettings(settings);
+}
+
+const char* sourceName(Source source) {
+    switch (source) {
+        case Source::Calculated: return "Calculated";
+        case Source::Measured: return "Measured";
+        case Source::Estimated: return "Estimated";
+        case Source::Simulated: return "Simulated";
+        default: return "Unavailable";
+    }
+}
+const char* controllerName(ControllerKind kind) {
+    switch (kind) {
+        case ControllerKind::Analog: return "Analogue PID";
+        case ControllerKind::Simulation: return "Simulation";
+        default: return "Digital PID";
+    }
+}
+const char* faultName(Fault fault) {
+    switch (fault) {
+        case Fault::EmergencyStop: return "Emergency stop";
+        case Fault::Imu: return "IMU unavailable or invalid";
+        case Fault::Fall: return "Tilt limit exceeded";
+        case Fault::SideFall: return "Sideways tilt limit exceeded";
+        case Fault::Recovery: return "Maximum balancing correction without pitch recovery";
+        case Fault::PID: return "PID fault";
+        case Fault::Motor: return "Motor driver fault";
+        case Fault::Timing: return "Control-loop watchdog";
+        case Fault::Battery: return "Battery low or unreadable";
+        default: return "";
+    }
+}
+
+const char* stateName(OperatingState state) {
+    switch (state) {
+        case OperatingState::Initialising: return "INITIALISING";
+        case OperatingState::Calibrating: return "CALIBRATING";
+        case OperatingState::WaitingUpright: return "WAITING_UPRIGHT";
+        case OperatingState::Balancing: return "BALANCING";
+        case OperatingState::Driving: return "DRIVING";
+        case OperatingState::Fallen: return "FALLEN";
+        case OperatingState::Fault: return "FAULT";
+        case OperatingState::EmergencyStop: return "EMERGENCY_STOP";
+    }
+    return "";
+}
+
+Json jsonObject() { return Json(cJSON_CreateObject(), cJSON_Delete); }
+JsonText print(const cJSON* doc) { return JsonText(cJSON_PrintUnformatted(doc), cJSON_free); }
+
+JsonText schema(const Status& status) {
+    const auto msg = jsonObject();
+    cJSON_AddStringToObject(msg.get(), "type", "config");
+    cJSON_AddStringToObject(msg.get(), "version", board::version);
+    cJSON_AddNumberToObject(msg.get(), "revision", status.sample.revision);
+    cJSON_AddStringToObject(msg.get(), "controller", controllerName(status.settings.controller));
+    cJSON_AddStringToObject(msg.get(), "motor", status.motorName);
+    cJSON_AddNumberToObject(msg.get(), "pidCaps", status.pidCaps);
+    cJSON_AddNumberToObject(msg.get(), "motorCaps", status.motorCaps);
+    cJSON_AddBoolToObject(msg.get(), "analogAvailable", status.analogueInstalled);
+    cJSON_AddBoolToObject(msg.get(), "batteryAvailable", status.batterySensing);
+    cJSON_AddItemToObject(msg.get(), "settings", encodeSettings(status.settings));
+    auto* specs = cJSON_AddArrayToObject(msg.get(), "signals");
+    for (size_t i = 0; i < SignalCount; ++i) {
+        const auto& signal = signals[i];
+        auto* entry = cJSON_CreateObject();
+        cJSON_AddStringToObject(entry, "id", signal.key);
+        cJSON_AddStringToObject(entry, "label", signal.label);
+        cJSON_AddStringToObject(entry, "unit", signal.unit);
+        cJSON_AddStringToObject(entry, "group", signal.group);
+        auto source = signal.source;
+        if (status.settings.controller == ControllerKind::Simulation &&
+            (i == Angle || i == Rate || i == MeasuredAngle || i == Left || i == Right)) {
+            source = Source::Simulated;
+        }
+        if (i == P || i == I || i == D || i == Integral || i == Derivative) {
+            if (status.settings.controller == ControllerKind::Analog) source = status.sample.pidTerms;
+        }
+        cJSON_AddStringToObject(entry, "source", sourceName(source));
+        cJSON_AddItemToArray(specs, entry);
+    }
+    return print(msg.get());
+}
+
+JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, float hz) {
+    const auto& t = status.sample;
+    const auto msg = jsonObject();
+    cJSON_AddStringToObject(msg.get(), "type", "telemetry");
+    cJSON_AddNumberToObject(msg.get(), "t", t.timestampUs);
+    cJSON_AddNumberToObject(msg.get(), "seq", sequence);
+    cJSON_AddNumberToObject(msg.get(), "rev", t.revision);
+    cJSON_AddNumberToObject(msg.get(), "owner", t.owner);
+    cJSON_AddBoolToObject(msg.get(), "armed", t.armed);
+    cJSON_AddStringToObject(msg.get(), "state", stateName(t.state));
+    cJSON_AddBoolToObject(msg.get(), "autoPending", t.autoPending);
+    cJSON_AddBoolToObject(msg.get(), "canArm", t.canArm);
+    cJSON_AddBoolToObject(msg.get(), "canRearm", t.canRearm);
+    cJSON_AddBoolToObject(msg.get(), "canDrive", t.canDrive);
+    cJSON_AddBoolToObject(msg.get(), "neutral", t.neutral);
+    cJSON_AddBoolToObject(msg.get(), "calibrating", t.calibrating);
+    cJSON_AddBoolToObject(msg.get(), "valid", t.valid);
+    cJSON_AddStringToObject(msg.get(), "fault", faultName(t.fault));
+    cJSON_AddStringToObject(msg.get(), "calibrationMessage", t.calibrationMessage);
+    auto* values = cJSON_AddArrayToObject(msg.get(), "v");
+    for (size_t i = 0; i < SignalCount; ++i) {
+        cJSON_AddItemToArray(values, i == Dropped ? cJSON_CreateNumber(dropped) :
+            i == TelemetryHz ? cJSON_CreateNumber(hz) : number(t.values[i]));
+    }
+    return print(msg.get());
+}
+
+bool allowedOrigin(httpd_req_t* req) {
+    if (httpd_req_get_hdr_value_len(req, "Origin") == 0) return true;
+    char origin[64];
+    return httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof origin) == ESP_OK &&
+        std::strcmp(origin, "http://192.168.4.1") == 0;
+}
+
+void reportAccessPointEvent(arduino_event_id_t event, arduino_event_info_t info) {
+    switch (event) {
+        case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
+            Serial.println("Wi-Fi: client associated");
+            break;
+        case ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED: {
+            const IPAddress address(info.wifi_ap_staipassigned.ip.addr);
+            Serial.printf("Wi-Fi: DHCP assigned %s\n", address.toString().c_str());
+            break;
+        }
+        case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
+            Serial.printf("Wi-Fi: client disconnected (reason %u)\n",
+                          static_cast<unsigned>(info.wifi_ap_stadisconnected.reason));
+            break;
+        default:
+            break;
+    }
+}
+
+bool dhcpStarted() {
+    auto* netif = WiFi.AP.netif();
+    esp_netif_dhcp_status_t status;
+    return netif && esp_netif_dhcps_get_status(netif, &status) == ESP_OK &&
+        status == ESP_NETIF_DHCP_STARTED;
+}
+
+bool accessPointMatchesBuild() {
+    wifi_config_t active{};
+    if (esp_wifi_get_config(WIFI_IF_AP, &active) != ESP_OK) return false;
+    const auto& ap = active.ap;
+    const auto* name = reinterpret_cast<const char*>(ap.ssid);
+    const size_t length = ap.ssid_len ? ap.ssid_len : strnlen(name, sizeof ap.ssid);
+    return length == sizeof(board::ssid) - 1 &&
+        std::memcmp(name, board::ssid, length) == 0 && ap.authmode == WIFI_AUTH_WPA2_PSK &&
+        std::strncmp(reinterpret_cast<const char*>(ap.password), board::password, sizeof ap.password) == 0;
+}
+}
+
+bool WebService::begin() {
+    if (LittleFS.begin(false)) {
+        auto marker = LittleFS.open("/dashboard-version.txt");
+        char version[sizeof(board::dashboardVersion) - 1];
+        dashboardReady_ = marker && marker.size() == sizeof version &&
+            marker.readBytes(version, sizeof version) == sizeof version &&
+            std::memcmp(version, board::dashboardVersion, sizeof version) == 0;
+    }
+    Serial.printf("Firmware %s. %s\n", board::version, dashboardReady_ ?
+        "Dashboard version verified." : "Dashboard missing or outdated. Run pio run -t uploadfs.");
+
+    const IPAddress ip(192, 168, 4, 1), mask(255, 255, 255, 0);
+    WiFi.persistent(false);
+    WiFi.onEvent(reportAccessPointEvent, ARDUINO_EVENT_WIFI_AP_STACONNECTED);
+    WiFi.onEvent(reportAccessPointEvent, ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED);
+    WiFi.onEvent(reportAccessPointEvent, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
+    if (!WiFi.softAP(board::ssid, board::password, 1, false, 4, false,
+                     WIFI_AUTH_WPA2_PSK, WIFI_CIPHER_TYPE_CCMP)) {
+        Serial.println("Wi-Fi: access point startup failed");
+        return false;
+    }
+    if (!accessPointMatchesBuild()) {
+        Serial.println("Wi-Fi: active access point credentials differ from the build");
+        WiFi.softAPdisconnect(true);
+        return false;
+    }
+#if defined(ARDUINO_LOLIN_C3_MINI)
+    // WEMOS specifies 8.5 dBm for reliable Wi-Fi on the C3 Mini v1.0.
+    if (WiFi.setTxPower(WIFI_POWER_8_5dBm)) Serial.println("Wi-Fi: C3 Mini transmit power set to 8.5 dBm");
+    else Serial.println("Wi-Fi: could not set C3 Mini transmit power");
+#endif
+    // The ESP-IDF AP already provides 192.168.4.1 and DHCP by default.
+    // Reconfiguring it unconditionally interrupts the running DHCP server.
+    if ((WiFi.softAPIP() != ip || !dhcpStarted()) &&
+        (!WiFi.softAPConfig(ip, ip, mask) || WiFi.softAPIP() != ip || !dhcpStarted())) {
+        Serial.println("Wi-Fi: AP IPv4 or DHCP setup failed");
+        return false;
+    }
+    Serial.printf("Wi-Fi: %s at %s (WPA2, DHCP running)\n",
+                  board::ssid, WiFi.softAPIP().toString().c_str());
+    Serial.printf("Wi-Fi: BSSID %s, configured passphrase verified\n", WiFi.softAPmacAddress().c_str());
+
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.uri_match_fn = httpd_uri_match_wildcard;
+    config.stack_size = 8192;
+    config.max_open_sockets = 6;
+    config.recv_wait_timeout = config.send_wait_timeout = 1;
+    const esp_err_t error = httpd_start(&server_, &config);
+    if (error != ESP_OK) {
+        Serial.printf("HTTP: startup failed (%s)\n", esp_err_to_name(error));
+        return false;
+    }
+
+    httpd_uri_t ws{};
+    ws.uri = "/ws";
+    ws.method = HTTP_GET;
+    ws.handler = websocket;
+    ws.user_ctx = this;
+    ws.is_websocket = true;
+    httpd_uri_t assets{};
+    assets.uri = "/*";
+    assets.method = HTTP_GET;
+    assets.handler = serve;
+    assets.user_ctx = this;
+    if (httpd_register_uri_handler(server_, &ws) == ESP_OK &&
+        httpd_register_uri_handler(server_, &assets) == ESP_OK) return true;
+    httpd_stop(server_);
+    server_ = nullptr;
+    return false;
+}
+
+esp_err_t WebService::serve(httpd_req_t* req) {
+    struct Asset { const char* path; const char* type; };
+    constexpr Asset assets[]{
+        {"/index.html", "text/html; charset=utf-8"},
+        {"/style.css", "text/css; charset=utf-8"},
+        {"/app.js", "text/javascript; charset=utf-8"},
+        {"/scope.js", "text/javascript; charset=utf-8"}
+    };
+    const char* path = std::strcmp(req->uri, "/") == 0 ? "/index.html" : req->uri;
+    const auto& web = *static_cast<WebService*>(req->user_ctx);
+    for (const auto& asset : assets) {
+        if (std::strcmp(asset.path, path) != 0) continue;
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        if (!web.dashboardReady_) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            return httpd_resp_sendstr(req, "Dashboard missing or outdated. Run pio run -e lolin_c3_mini -t uploadfs, then reload this page.");
+        }
+        auto file = LittleFS.open(path);
+        if (!file) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            return httpd_resp_sendstr(req, "Web files missing. Run pio run -t uploadfs.");
+        }
+        httpd_resp_set_type(req, asset.type);
+        httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+        httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://192.168.4.1; style-src 'self' 'unsafe-inline'");
+        char buffer[1024];
+        size_t count;
+        while ((count = file.readBytes(buffer, sizeof buffer)) > 0) {
+            if (httpd_resp_send_chunk(req, buffer, count) != ESP_OK) return ESP_FAIL;
+        }
+        return httpd_resp_send_chunk(req, nullptr, 0);
+    }
+    return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
+}
+
+void WebService::freeSession(void* data) {
+    auto* session = static_cast<Session*>(data);
+    session->server->app_.disconnect(session->token);
+    delete session;
+}
+
+esp_err_t WebService::websocket(httpd_req_t* req) {
+    auto& web = *static_cast<WebService*>(req->user_ctx);
+    const int socket = httpd_req_to_sockfd(req);
+    if (req->method == HTTP_GET) {
+        if (!allowedOrigin(req)) return ESP_FAIL;
+        uint32_t token = ++web.clientSequence_;
+        if (!token) token = ++web.clientSequence_;
+        auto* session = new (std::nothrow) Session{&web, token};
+        if (!session || !web.app_.connect(token)) {
+            delete session;
+            return ESP_FAIL;
+        }
+        req->sess_ctx = session;
+        req->free_ctx = freeSession;
+        char hello[80];
+        const int bytes = snprintf(hello, sizeof hello, "{\"type\":\"hello\",\"client\":%lu}", (unsigned long)token);
+        return web.send(socket, hello, bytes) ? ESP_OK : ESP_FAIL;
+    }
+    auto* session = static_cast<Session*>(req->sess_ctx);
+    if (!session) return ESP_FAIL;
+    httpd_ws_frame_t frame{};
+    if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK || frame.type != HTTPD_WS_TYPE_TEXT ||
+        !frame.final || frame.len > 2048 || !frame.len) return ESP_FAIL;
+
+    char buffer[2049];
+    frame.payload = reinterpret_cast<uint8_t*>(buffer);
+    if (httpd_ws_recv_frame(req, &frame, sizeof buffer - 1) != ESP_OK) return ESP_FAIL;
+    buffer[frame.len] = '\0';
+    return web.receive(req, session->token, buffer, frame.len);
+}
+
+bool WebService::send(int socket, const char* data, size_t size) {
+    httpd_ws_frame_t frame{};
+    frame.type = HTTPD_WS_TYPE_TEXT;
+    frame.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(data));
+    frame.len = size;
+    const bool sent = httpd_ws_send_frame_async(server_, socket, &frame) == ESP_OK;
+    if (!sent) httpd_sess_trigger_close(server_, socket);
+    return sent;
+}
+
+bool WebService::ack(int socket, uint32_t id, bool ok, const char* message) {
+    const auto msg = jsonObject();
+    cJSON_AddStringToObject(msg.get(), "type", "ack");
+    cJSON_AddNumberToObject(msg.get(), "id", id);
+    cJSON_AddBoolToObject(msg.get(), "ok", ok);
+    cJSON_AddStringToObject(msg.get(), "message", message);
+    const auto payload = print(msg.get());
+    return payload && send(socket, payload.get(), std::strlen(payload.get()));
+}
+
+esp_err_t WebService::receive(httpd_req_t* req, uint32_t client, const char* data, size_t len) {
+    const Json msg(cJSON_ParseWithLengthOpts(data, len + 1, nullptr, true), cJSON_Delete);
+    const auto* command = cJSON_GetStringValue(field(msg.get(), "type"));
+    if (!command) return ESP_FAIL;
+    const auto is = [&](const char* value) { return std::strcmp(command, value) == 0; };
+    const int socket = httpd_req_to_sockfd(req);
+    const double rawId = cJSON_GetNumberValue(field(msg.get(), "id"));
+    const uint32_t id = rawId >= 1 && rawId <= UINT32_MAX && rawId == std::floor(rawId) ?
+        static_cast<uint32_t>(rawId) : 0;
+
+    if (is("drive")) {
+        const double x = cJSON_GetNumberValue(field(msg.get(), "turn"));
+        const double y = cJSON_GetNumberValue(field(msg.get(), "forward"));
+        if (std::isfinite(x) && std::isfinite(y) && std::abs(x) <= 1 && std::abs(y) <= 1) {
+            app_.drive(client, y, x);
+        }
+        return ESP_OK;
+    }
+    if (is("stop") || is("estop")) {
+        app_.stop(is("estop"));
+        return ack(socket, id, true, "Stop requested") ? ESP_OK : ESP_FAIL;
+    }
+    const auto reject = [&](const char* reason) {
+        return ack(socket, id, false, reason) ? ESP_OK : ESP_FAIL;
+    };
+    if (!id) return reject("Missing request ID");
+    if (pending_.id) return reject("Another command is in progress");
+
+    constexpr struct { const char* name; Action action; } actions[]{
+        {"arm", Action::Arm}, {"tune", Action::Tune}, {"configure", Action::Configure},
+        {"reset", Action::Reset}, {"resetIntegral", Action::ResetIntegral},
+        {"calibrate", Action::Calibrate}, {"zero", Action::Zero},
+        {"save", Action::Save}, {"load", Action::Load}, {"defaults", Action::Defaults},
+        {"disturb", Action::Disturb}, {"restartWave", Action::RestartWave},
+        {"telemetryRate", Action::TelemetryRate}, {"autoBalance", Action::AutoBalance},
+        {"rearm", Action::Rearm}, {"enableDrive", Action::EnableDrive},
+        {"disableDrive", Action::DisableDrive}, {"captureNeutral", Action::CaptureNeutral}
+    };
+    for (const auto& entry : actions) {
+        if (!is(entry.name)) continue;
+        const auto status = app_.status();
+        auto next = status.settings;
+        if ((entry.action == Action::Tune || entry.action == Action::Configure ||
+             entry.action == Action::TelemetryRate || entry.action == Action::AutoBalance) &&
+            !readPatch(field(msg.get(), "values"), next, entry.action)) {
+            return reject("Settings out of range or inconsistent");
+        }
+        if (entry.action == Action::Load && !store_.load(next)) return reject("No valid saved configuration");
+        if (entry.action == Action::Defaults) next = {};
+        if (!app_.submit({entry.action, id, client, status.sample.revision, next})) return reject("Control task busy");
+        pending_ = {id, client, entry.action == Action::Save};
+        return ESP_OK;
+    }
+    return reject("Unknown command");
+}
+
+void WebService::poll() {
+    if (!server_ || workQueued_.exchange(true)) return;
+    if (httpd_queue_work(server_, work, this) != ESP_OK) workQueued_ = false;
+}
+
+void WebService::work(void* self) {
+    auto& web = *static_cast<WebService*>(self);
+    web.broadcast();
+    web.workQueued_ = false;
+}
+
+void WebService::broadcast() {
+    const auto state = app_.status();
+    const auto& t = state.sample;
+    Receipt receipt{};
+    uint32_t recipient = 0;
+    if (pending_.id && state.receipt.id == pending_.id) {
+        receipt = state.receipt;
+        recipient = pending_.client;
+        if (pending_.save && receipt.ok) {
+            const bool saved = store_.save(state.settings);
+            receipt = {receipt.id, saved ? "Saved to ESP32" : "Flash write failed", saved};
+            app_.finishSave();
+        }
+        pending_ = {};
+    }
+
+    size_t count = 6;
+    int sockets[6];
+    if (httpd_get_client_list(server_, &count, sockets) != ESP_OK) return;
+    const uint64_t now = esp_timer_get_time();
+    const uint64_t period = 1000000u / state.settings.telemetryHz;
+    const uint64_t slots = lastSlot_ ? (now - lastSlot_) / period : 1;
+    JsonText sample(nullptr, cJSON_free), config(nullptr, cJSON_free);
+    for (size_t i = 0; i < count; ++i) {
+        const int socket = sockets[i];
+        if (httpd_ws_get_fd_info(server_, socket) != HTTPD_WS_CLIENT_WEBSOCKET) continue;
+        auto* session = static_cast<Session*>(httpd_sess_get_ctx(server_, socket));
+        if (!session) continue;
+        if (session->schemaRevision != t.revision) {
+            if (!config) config = schema(state);
+            if (!config || !send(socket, config.get(), std::strlen(config.get()))) continue;
+            session->schemaRevision = t.revision;
+        }
+        if (recipient == session->token && !ack(socket, receipt.id, receipt.ok, receipt.message)) continue;
+        if (!slots) continue;
+        if (!sample) {
+            if (lastBroadcast_) telemetryHz_ += .1f * (1000000.f / (now - lastBroadcast_) - telemetryHz_);
+            lastBroadcast_ = now;
+            dropped_ += slots - 1;
+            sequence_ += slots;
+            sample = telemetry(state, sequence_, dropped_, telemetryHz_);
+        }
+        if (sample) send(socket, sample.get(), std::strlen(sample.get()));
+    }
+    if (slots) {
+        lastSlot_ = lastSlot_ ? lastSlot_ + slots * period : now;
+        if (!sample) lastBroadcast_ = 0;
+    }
+}

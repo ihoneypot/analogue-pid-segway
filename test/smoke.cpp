@@ -1,0 +1,183 @@
+#include "balance.h"
+#include "controllers.h"
+#include <cassert>
+
+namespace {
+class TestMotor final : public IMotorDriver {
+public:
+    bool begin() override { return true; }
+    bool configure(const MotorConfig&) override { return true; }
+    void setOutputs(float left, float right) override {
+        sample.command[0] = left;
+        sample.command[1] = right;
+    }
+    void setEnabled(bool enabled) override { if (!enabled) stop(); }
+    void stop() override { sample = {}; }
+    void brake() override { stop(); }
+    MotorTelemetry telemetry() const override { return sample; }
+    uint32_t capabilities() const override { return 0; }
+    bool healthy() const override { return true; }
+    const char* name() const override { return "test"; }
+    float commandLimit() const override { return .6f; }
+    MotorTelemetry sample;
+};
+
+void autonomousBalance() {
+    BalanceMode mode;
+    assert(mode.state() == OperatingState::Initialising);
+    mode.calibrating();
+    assert(!mode.activationReady(1000000, true, 500) && !mode.arm());
+    mode.waiting();
+    assert(!mode.automaticPending(false) && !mode.enableDriving());
+    assert(!mode.activationReady(1500000, false, 500));
+    assert(!mode.activationReady(2000000, true, 500));
+    assert(!mode.activationReady(2400000, false, 500));
+    assert(!mode.activationReady(2500000, true, 750));
+    assert(!mode.activationReady(3000000, true, 750));
+    assert(mode.activationReady(3250000, true, 750));
+    assert(mode.arm() && mode.state() == OperatingState::Balancing);
+
+    DigitalPIDController pid;
+    PIDConfig pidConfig;
+    pidConfig.kp = .05f;
+    pidConfig.ki = .1f;
+    assert(pid.begin() && pid.configure(pidConfig));
+    pid.setEnabled(true);
+    BalanceController balance;
+    MotionConfig motion;
+    motion.trim = 1;
+    motion.setpointSlew = 20;
+    motion.returnSlew = 10;
+    balance.reset(motion.trim);
+    PIDInput measured{0, 0, 0, 0, true};
+    TestMotor motor;
+    const auto neutralPid = balance.update(pid, measured, motion, 0, .05f);
+    auto correction = balance.drive(motor, motion, {}, neutralPid);
+    assert(correction.balance > 0 && correction.steering == 0);
+    assert(motor.sample.command[0] == motor.sample.command[1]);
+
+    const DriveCommand forward{1, 1, 11, 3100000};
+    const DriveCommand centred{0, 0, 11, 3450000};
+    assert(forward.fresh(3400000, 400) && !forward.fresh(3500001, 400));
+    assert(centred.fresh(3500001, 400));
+    assert(mode.enableDriving());
+    balance.update(pid, measured, motion, motion.driveAngle, .05f);
+    assert(mode.state() == OperatingState::Driving && balance.driveOffset() == 1);
+    const float integral = pid.telemetry().integral;
+    balance.update(pid, measured, motion, 0, .05f);
+    assert(mode.driving() && mode.armed()); // Joystick release keeps manual mode enabled.
+    assert(balance.driveOffset() == .5f && pid.telemetry().integral > integral);
+    mode.disableDriving();
+    balance.update(pid, measured, motion, 0, .05f);
+    assert(mode.state() == OperatingState::Balancing && measured.setpoint == motion.trim);
+
+    correction = balance.drive(motor, motion, forward, {0, .75f, false, true, false});
+    assert(correction.balance == .6f && correction.steering == 0);
+    assert(motor.sample.command[0] == .6f && motor.sample.command[1] == .6f);
+    for (const auto fault : {Fault::Fall, Fault::SideFall, Fault::Imu, Fault::EmergencyStop}) {
+        mode.fault(fault);
+        assert(!mode.armed() && mode.latchedFault() == fault);
+        assert(!mode.activationReady(9000000, true, 500) && !mode.arm() && !mode.enableDriving());
+        mode.allowAutomatic();
+        assert(!mode.automaticPending(true));
+        assert(mode.rearm() && mode.state() == OperatingState::WaitingUpright && !mode.armed());
+        assert(!mode.activationReady(9500000, true, 500));
+        assert(mode.activationReady(10000000, true, 500));
+        assert(mode.arm());
+    }
+    BalanceMode disarmedBeforeBoot;
+    disarmedBeforeBoot.disarm();
+    assert(!disarmedBeforeBoot.automaticPending(true));
+    disarmedBeforeBoot.allowAutomatic();
+    assert(disarmedBeforeBoot.automaticPending(true));
+}
+}
+
+int main() {
+    autonomousBalance();
+    DigitalPIDController pid;
+    PIDConfig config;
+    config.kp = .1f;
+    config.ki = .25f;
+    config.d = false;
+    config.outputLimit = .2f;
+    assert(pid.begin() && pid.configure(config));
+    pid.setEnabled(true);
+    const PIDInput input{0, 10, 0, 5000, true};
+    for (int i = 0; i < 10; ++i) {
+        const auto output = pid.update(input, .005f);
+        assert(output.valid && output.saturated && output.output == -.2f);
+        assert(pid.telemetry().integral == 0);
+    }
+    pid.setEnabled(false);
+    assert(!pid.update(input, .005f).valid);
+
+    SafetySupervisor safety;
+    const SafetyConfig limits;
+    assert(!safety.canArm(limits, input));
+    assert(limits.armAngle == 3 && limits.armConfirmMs == 500);
+    assert(safety.gravityAllowsArm(limits, 1, -3, 1));
+    assert(!safety.gravityAllowsArm(limits, 1, 4, 1));
+    assert(!safety.gravityAllowsArm(limits, 1, NAN, 1));
+    const PIDInput exactlyAtActivationAngle{0, 4, 0, 0, true};
+    const PIDInput beyondActivationAngle{0, 4.1f, 0, 0, true};
+    assert(safety.canArm(limits, exactlyAtActivationAngle, 1));
+    assert(!safety.canArm(limits, beyondActivationAngle, 1));
+    assert(safety.check(limits, beyondActivationAngle, true, true, true, false, NAN) == Fault::None);
+    assert(limits.recoveryAngle == 10 && limits.fallAngle == 12);
+    const PIDInput atRecoveryAngle{0, 10, 0, 0, true};
+    assert(!safety.canDrive(limits, atRecoveryAngle));
+    assert(safety.check(limits, atRecoveryAngle, true, true, true, false, NAN) == Fault::None);
+    assert(safety.check(limits, {0, 12, 0, 0, true}, true, true, true, false, NAN) == Fault::Fall);
+    assert(safety.check(limits, {0, 0, 0, 0, true}, true, true, true, false, NAN, -12) == Fault::SideFall);
+    assert(SafetySupervisor::canRearm(Fault::Fall) && SafetySupervisor::canRearm(Fault::SideFall));
+    assert(!SafetySupervisor::canRearm(Fault::Imu) && !SafetySupervisor::canRearm(Fault::Motor));
+    assert(safety.check(limits, {0, 30, 0, 0, true}, true, false, true, false, NAN) == Fault::Motor);
+
+    RecoveryWatchdog recovery;
+    PIDResult atLimit{5, .55f, true, true, false};
+    assert(!recovery.timedOut(100000, atLimit, .55f));
+    assert(!recovery.timedOut(399999, atLimit, .55f));
+    assert(recovery.timedOut(400000, atLimit, .55f));
+    recovery.reset();
+    assert(!recovery.timedOut(500000, atLimit, .55f));
+    atLimit.error = 4.4f;
+    assert(!recovery.timedOut(780000, atLimit, .55f));
+    assert(!recovery.timedOut(810000, atLimit, .55f));
+    atLimit.saturated = false;
+    atLimit.output = .2f;
+    assert(!recovery.timedOut(1200000, atLimit, .55f));
+
+    MotionConfig motion;
+    for (const int polarity : {-1, 1}) {
+        motion.balanceSign = polarity;
+        const float forwardLean = BalanceController::manualLean(motion, 1);
+        assert(forwardLean == -polarity * motion.driveAngle);
+        // A nose-forward error at neutral must produce forward wheel travel with either pitch convention.
+        BalanceController balance;
+        TestMotor motor;
+        const DriveCommand stickCentred;
+        assert(balance.drive(motor, motion, stickCentred, {-forwardLean, -.05f * forwardLean,
+            false, true, false}).balance > 0);
+        assert(BalanceController::manualLean(motion, -1) == -forwardLean);
+        assert(BalanceController::manualLean(motion, 0) == 0);
+        balance.drive(motor, motion, {0, 1, 1, 0}, {0, 0, false, true, false});
+        assert(motor.sample.command[0] > 0 && motor.sample.command[1] < 0);
+    }
+
+    SimulationInput simulated;
+    SimulationConfig wave;
+    wave.waveform = Waveform::Step;
+    wave.frequency = 1;
+    assert(simulated.sample(wave, .05f, 0, 0).angle == 0);
+    for (unsigned i = 0; i < 20; ++i) simulated.sample(wave, .05f, 0, 50000 * i);
+    assert(simulated.sample(wave, .05f, 0, 1100000).angle == wave.amplitude);
+
+    VoltageMap scale{{0, 3.3f}, 1.65f, .05f, 0, true};
+    bool clipped = false;
+    float angle;
+    assert(scale.valid() && scale.decode(scale.encode(12, clipped), angle));
+    assert(!clipped && std::abs(angle - 12) < .001f);
+    scale.encode(100, clipped);
+    assert(clipped);
+}

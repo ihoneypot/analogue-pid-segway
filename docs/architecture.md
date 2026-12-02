@@ -1,0 +1,55 @@
+# Firmware and backend integration
+
+```mermaid
+flowchart LR
+    IMU["MPU6050 acquisition"] --> F["Sensor fusion"]
+    F --> B["Balance controller"]
+    SIM["Simulation signal or plant"] --> B
+    B <-->|"Degrees, degrees/s, normalised output"| PID["IPIDController"]
+    B -->|"Signed left and right commands"| M["IMotorDriver"]
+    SAFE["Safety supervisor"] --> B
+    B --> T["Latest telemetry snapshot"]
+    W["HTTP and WebSocket task"] <--> T
+    W <--> N["NVS configuration"]
+```
+
+The esp_timer schedules a high-priority control task. Its frame reads the IMU with a bounded bus timeout, estimates tilt, evaluates the safety state, updates the selected PID and drives the selected motor backend. Timing, fault and validity fields travel in the same snapshot as the signals. HTTP code consumes the latest snapshot and skips missed slots rather than queuing control frames. NVS writes use a disarmed maintenance state.
+
+`Application` injects PID and motor implementations. `BalanceController` uses the common interfaces in `interfaces.h`. Settings validate against both value ranges and cross-field constraints. Controller switches require disabled outputs and preserve distinct PID profiles.
+
+## Autonomous operation
+
+`Application` starts the control task before networking. Boot gyro calibration averages two seconds of stationary data and preserves stored accelerometer offsets, mechanical zero and neutral angle. `BalanceMode` enters **WAITING_UPRIGHT** with motor outputs and PID integration disabled. Filtered and gravity-derived pitch must both remain within the activation window around neutral, sideways inclination must be within the same window around level, and pitch rate must stay below 5°/s. The window defaults to ±3° and the configurable confirmation time defaults to 500 ms. Leaving the window resets confirmation. Both automatic and manual activation of the physical controller use this gate and begin correction toward the stored neutral angle on the first active frame.
+
+The automatic setting controls activation from standby. Explicit disarm blocks automatic activation until the setting is explicitly enabled again or the controller is restarted. **FALLEN**, **FAULT** and **EMERGENCY_STOP** latch the shutdown reason, disable the motors and reset the PID. After the condition clears, **Rearm controller** returns to standby and starts a fresh upright confirmation. A watchdog, panic or brownout reset also requires manual rearming.
+
+Autonomous **BALANCING** holds neutral with the joystick locked. **Enable manual driving** grants **DRIVING** mode to one browser, whose heartbeat carries the current joystick position. Positive logical wheel commands represent chassis-forward motion. The forward joystick target uses the balance polarity to select the measured pitch direction for forward lean. Centering the joystick keeps manual mode active and ramps the lean target toward neutral. Disable, disconnect, heartbeat timeout or reaching the recovery angle returns to **BALANCING**. The controller cancels steering and ramps out the lean offset while preserving PID state. Between the recovery and fall angles it continues correcting pitch. The fall limit also applies to a valid sideways gravity estimate. The mixer applies balancing first and limits steering to the remaining actuator range. The PID's effective correction limit accounts for motor duty and compensation.
+
+The inner loop takes a requested lean angle from the motion layer. A future encoder-based speed PI can supply that angle instead of deriving it directly from joystick travel. A future position PI can provide a speed target, with zero speed at neutral and a position target held after stopping. Both loops can run at their own rates and use the same digital or analogue inner PID. The **Wheel speed** and **Wheel position** telemetry signals are reserved and unavailable until measured feedback exists.
+
+## Digital PID
+
+Inclination is in degrees, angular velocity in degrees/s, and elapsed time in seconds. The controller records the setpoint `r`, angle `y`, and error `e = r - y`. Inside the deadband it uses zero error for P and I.
+
+- `P = Kp × e`.
+- `I_candidate = clamp(I + Ki × e × dt, -I_limit, I_limit)`. Integration is held when that change drives a saturated output farther into saturation.
+- `D = Kd × filtered_derivative`. The derivative is either negative angular velocity or the change in error divided by actual elapsed time. The first-order filter moves toward that derivative with weight `1 − exp(−2π × cutoff_hz × dt)`. A cutoff of zero bypasses the filter.
+- `u = clamp(P + I + D, -u_limit, u_limit)`. When an enabled integral branch has headroom, tuning changes back-calculate I to reduce output steps.
+
+The mixer limits differential steering to the remaining normalised command range. Motor compensation, direction and duty mapping belong to the driver.
+
+## External analogue PID
+
+1. Implement `IDAC`, `IADC` and `IDigitalPot` from `interfaces.h` in hardware-specific modules once the parts and buses are known. Enforce bounded transfers and calibrated voltage limits. Choose a DAC and ADC after budgeting settling time, conversion latency, update rate and resolution.
+2. Build `AnalogConfig` in `controllers.h` from measured converter ranges. Choose `SeparateAngles` for an external error amplifier or `Error` for a single MCU-generated error. Set zero, offset, gain and inversion in each `VoltageMap`. Scale and protect bipolar signals externally before they reach low-voltage inputs.
+3. Implement `IAnalogCircuit` for the actual resistor, capacitor and pot network. Convert desired gains to wipers with a calibrated curve or a table. Model leaky integration, derivative RC filtering, summing gain and output offset using the actual topology. Use switches or reset hardware where needed and report only implemented capability bits. Confirm pot terminal voltage and wiper current against the component specifications.
+4. Configure ADC taps A–K with measured ranges. The backend updates optional channels round-robin and reports invalid samples as missing. Map measured contributions to the common P/I/D terms only when scaling and provenance are known. DAC telemetry reports the commanded voltage. Show circuit-specific component edits in the expandable browser panel once the circuit schema and two-way calibration are defined.
+5. In `main.cpp`, inject the converters, circuit and calibration into `AnalogPIDController` and set analogue availability. Verify neutral input and output range during initialization before arming. Validate ADC/DAC phase and latency at the actual control rate. The analogue circuit remains continuous between firmware samples.
+
+For comparison, supply the same timestamped `PIDInput` to a second controller instance after the active update. Give it an independent configuration and publish its samples and timing alongside the active result. Keep steering and `IMotorDriver::setOutputs` attached to the active result only. Start with step and sine inputs in a disarmed experiment, and align data by measured acquisition and conversion delay before calculating gains or settling time. Shadow comparison and component-level editing are future hardware work.
+
+## L298N H-bridge
+
+The physical backend in `main.cpp` is `L298NMotorDriver`. Each motor uses a PWM enable and two direction inputs. The backend drops enable and waits 10 µs before changing direction. Low enable selects coast. High enable with both direction inputs low selects brake. `healthy()` reports GPIO and PWM failures that the firmware can detect. Motor current and driver faults are unavailable through the module's control pins.
+
+For a custom board, implement `IMotorDriver` for its gate driver, PWM and feedback interfaces. Replace the physical driver instance passed by `main.cpp` and keep `SimulatedMotorDriver` for software operation. Implement safe startup and disable states, define coast and brake behavior, and report hardware faults through `healthy()` and capabilities. Keep shoot-through prevention, dead time and overcurrent protection in the hardware or gate driver. Sample current, temperature and battery condition at appropriate rates. Expose additional telemetry through the existing schema and add controls only when the backend reports support.
