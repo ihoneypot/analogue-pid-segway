@@ -1,8 +1,8 @@
 #pragma once
 
 namespace board {
-    constexpr char version[] = "0.1.4";
-    constexpr char dashboardVersion[] = "2\n";
+    constexpr char version[] = "0.1.9";
+    constexpr char dashboardVersion[] = "5\n";
     #ifndef SEGWAY_AP_SSID
     #define SEGWAY_AP_SSID "Segway-ESP32"
     #endif
@@ -17,7 +17,9 @@ namespace board {
     constexpr int sda = 6, scl = 7;
     constexpr int imuAddress = 0x68;
     struct L298NPins { int enable, inA, inB; };
-    constexpr L298NPins l298nLeft{5, 3, 0}, l298nRight{10, 4, 1};
+    constexpr L298NPins l298nLeft{5, 21, 0}, l298nRight{10, 2, 8};
+    struct EncoderPins { int a, b; };
+    constexpr EncoderPins leftEncoder{3, 20}, rightEncoder{4, 1};
 
     // Arduino Motor Shield Rev3 pin map for the legacy L298P backend.
     struct MotorPins {

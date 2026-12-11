@@ -43,8 +43,8 @@ public:
     static bool canRearm(Fault active) {
         return active == Fault::None || active == Fault::Fall || active == Fault::SideFall;
     }
-    bool canArm(const SafetyConfig&, const PIDInput&, float neutral = 0, float rateLimit = 5) const;
-    bool gravityAllowsArm(const SafetyConfig&, float pitch, float sideways, float neutral) const;
+    const char* armPoseIssue(const SafetyConfig&, const PIDInput&, float neutral,
+                            bool simulated, float gravityPitch, float sideways) const;
     bool canDrive(const SafetyConfig& config, const PIDInput& input) const {
         return input.valid && std::abs(input.angle) < config.recoveryAngle;
     }

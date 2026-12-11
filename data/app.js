@@ -58,6 +58,14 @@ const systemFields = [
       toggle(side + "Invert", "Invert " + side + " motor")
     ])
   ]],
+  ["Wheel encoders", [
+    toggle("encoderEnabled", "Read wheel encoders"),
+    numeric("encoderLeftCountsPerRev", "Left counts per wheel turn", 0, 1000000, 1),
+    numeric("encoderRightCountsPerRev", "Right counts per wheel turn", 0, 1000000, 1),
+    numeric("wheelDiameterMm", "Wheel diameter (mm)", 0, 1000, .1),
+    toggle("encoderInvertLeft", "Invert left encoder count"),
+    toggle("encoderInvertRight", "Invert right encoder count")
+  ]],
   ["Safety", [
     toggle("autoBalance", "Automatic activation from standby"),
     numeric("armAngle", "Activation angle ± (° from neutral)", 1, 15, .1),
@@ -79,7 +87,7 @@ const simulationFields = [
 ];
 
 let socket, config, latest, client = 0, nextId = 0, requestId = 0, requestTimer, requestForm;
-let display = "drive", connected = false, lastReceived = 0;
+let display = "drive", connected = false, telemetryDelayed = false, lastTelemetry = 0;
 let indexes = new Map();
 
 function download(name, parts, type) {
@@ -103,7 +111,7 @@ function send(payload) {
 }
 
 function enableActions() {
-  const ready = connected && !!config && !!latest;
+  const ready = connected && !telemetryDelayed && !!config && !!latest;
   const sim = config?.settings.controller === 2;
   const owns = manualDriving();
   const armed = ready && latest.armed;
@@ -114,6 +122,12 @@ function enableActions() {
   let driveHelp = "Manual driving becomes available after the robot is balancing.";
   if (faulted) driveHelp = latest.canRearm ? "Press Rearm controller, then hold the chassis upright." :
     "Restore valid sensor readings and clear the fault to rearm.";
+  else if (ready && requestId && !armed) driveHelp = "Waiting for the ESP32 to confirm the last command.";
+  else if (ready && latest.calibrating) driveHelp = "Hold the chassis still while the IMU calibrates.";
+  else if (ready && latest.state === "WAITING_UPRIGHT") {
+    driveHelp = latest.armHint || (latest.canArm && !latest.autoPending ? "Press Arm balance to start." :
+      "Hold the chassis upright and still.");
+  }
   else if (owns) driveHelp = "Joystick enabled. Center it to return to neutral.";
   else if (ready && latest.owner) driveHelp = "Another browser has manual driving control.";
   else if (ready && latest.canDrive) driveHelp = "Press Enable manual driving to unlock the joystick.";
@@ -228,6 +242,10 @@ function buildForm(id, groups, values, available = () => true, preserve = true) 
 
 function applySchema(schema) {
   const modeChanged = config?.settings.controller !== schema.settings.controller;
+  if (config && config.bootId !== schema.bootId) {
+    plot.clear();
+    text(byId("restart-status"), "ESP32 restarted · " + schema.resetReason);
+  }
   config = schema;
   indexes = new Map(config.signals.map((signal, index) => [signal.id, index]));
   plot.setSignals(config.signals);
@@ -251,10 +269,12 @@ function applySchema(schema) {
   buildForm("simulation-form", [["", simulationFields]], settings, () => sim, !modeChanged);
   byId("simulation-card").hidden = !sim;
   byId("battery-reading").hidden = !config.batteryAvailable || sim;
+  for (const reading of all("[data-wheel-reading]")) reading.hidden = !settings.encoderEnabled || sim;
   text(byId("pid-name"), config.controller);
   text(byId("active-controller"), config.controller);
   text(byId("active-motor"), config.motor);
   text(byId("firmware"), "Firmware " + config.version);
+  text(byId("reset-reason"), config.resetReason);
   const pidFeatures = [[1, "adjustable gains"], [2, "branch telemetry"], [4, "integral reset"],
     [8, "anti-windup"], [16, "derivative filtering"], [32, "saturation reporting"],
     [64, "branch switching"], [128, "hardware calibration"]];
@@ -286,7 +306,11 @@ function applySchema(schema) {
 }
 
 function displayFrame(frame) {
+  lastTelemetry = performance.now();
+  const resume = !latest || telemetryDelayed;
+  telemetryDelayed = false;
   latest = frame;
+  if (resume) displayConnection();
   const sim = config.settings.controller === 2;
   const labels = {
     INITIALISING: "Initialising",
@@ -313,43 +337,54 @@ function displayFrame(frame) {
   enableActions();
 }
 
+function displayConnection() {
+  const live = connected && !!latest && !telemetryDelayed;
+  text(byId("connection"), live ? "Connected" : !connected ? "Reconnecting" :
+    telemetryDelayed ? "Telemetry delayed" : "Waiting for telemetry");
+  byId("connection").classList.toggle("online", live);
+}
+
 function online(state) {
   connected = state;
-  text(byId("connection"), state ? "Connected" : "Reconnecting");
-  byId("connection").classList.toggle("online", state);
   if (!state) {
     client = 0;
     latest = null;
     requestId = 0;
     requestForm = null;
     clearTimeout(requestTimer);
-    log.interrupted();
-    plot.interrupted();
-    text(byId("balance-state"), "Waiting for ESP32");
-    text(byId("fault"), "");
-    text(byId("calibration-status"), "");
-    for (const node of all("[data-reading]")) text(node, "—");
+    log.interrupted("WebSocket disconnected");
+    text(byId("balance-state"), "Readings paused · reconnecting");
   }
+  displayConnection();
   enableActions();
+}
+
+function reconnect(ws) {
+  if (socket !== ws) return;
+  socket = null;
+  online(false);
+  setTimeout(connect, 1000);
 }
 
 function connect() {
   const ws = new WebSocket("ws://" + location.host + "/ws");
   socket = ws;
-  ws.addEventListener("open", () => { lastReceived = performance.now(); });
-  ws.addEventListener("close", () => {
-    online(false);
-    setTimeout(connect, 1000);
+  lastTelemetry = performance.now();
+  telemetryDelayed = false;
+  ws.addEventListener("open", () => {
+    if (socket !== ws) return;
+    lastTelemetry = performance.now();
   });
+  ws.addEventListener("close", () => reconnect(ws));
   ws.addEventListener("error", () => ws.close());
   ws.addEventListener("message", event => {
+    if (socket !== ws) return;
     const frame = JSON.parse(event.data);
-    lastReceived = performance.now();
     if (frame.type === "hello") {
       client = frame.client;
       online(true);
     } else if (frame.type === "config") applySchema(frame);
-    else if (frame.type === "telemetry" && config) displayFrame(frame);
+    else if (frame.type === "telemetry" && connected && frame.rev === config?.revision) displayFrame(frame);
     else if (frame.type === "ack") {
       if (frame.id === requestId) {
         if (frame.ok && requestForm) {
@@ -404,7 +439,7 @@ const keys = new Set();
 const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
 
 function manualDriving() {
-  return connected && latest?.state === "DRIVING" && latest.owner === client;
+  return connected && !telemetryDelayed && latest?.state === "DRIVING" && latest.owner === client;
 }
 function driveAllowed() {
   return display === "drive" && manualDriving();
@@ -487,7 +522,22 @@ byId("download-settings").onclick = () => download("segway-config.json",
   [JSON.stringify({firmware: config.version, revision: config.revision, ...config.settings}, null, 2)], "application/json");
 
 setInterval(() => {
-  if (socket?.readyState === WebSocket.OPEN && performance.now() - lastReceived > 1500) socket.close();
+  if (!socket) return;
+  const age = performance.now() - lastTelemetry;
+  if (age > 4000) {
+    const ws = socket;
+    reconnect(ws);
+    ws.close();
+    return;
+  }
+  if (socket.readyState !== WebSocket.OPEN) return;
+  if (age > 1000 && !telemetryDelayed) {
+    telemetryDelayed = true;
+    log.interrupted("Telemetry stalled");
+    text(byId("balance-state"), "Readings paused · telemetry delayed");
+    displayConnection();
+    enableActions();
+  }
   if (manualDriving() && !document.hidden) send({type: "drive", turn, forward});
 }, 85);
 connect();

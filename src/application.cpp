@@ -228,6 +228,7 @@ bool Application::apply(const Settings& next) {
     }
     if (!settings_.safety.autoBalance && next.safety.autoBalance) mode_.allowAutomatic();
     settings_ = next;
+    encoders_.setEnabled(settings_.encoders.enabled && !simulated());
     if (simulated() && mode_.state() == OperatingState::Initialising) mode_.waiting();
     periodUs_ = 1000000u / settings_.controlHz;
     ++sample_.revision;
@@ -246,7 +247,8 @@ void Application::handle(const Request& req, const PIDInput& measured) {
         Action::Rearm : req.action;
     switch (action) {
         case Action::Arm:
-            if (!sample_.canArm) return reject("Wait for calibration and hold the chassis upright and still");
+            if (!sample_.canArm) return reject(sample_.armHint[0] ? sample_.armHint :
+                "Wait for standby and hold the chassis upright and still.");
             if (!arm()) return reject("PID or motor enable failed");
             receipt_.message = "Armed";
             break;
@@ -452,13 +454,17 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
         else if (active == Fault::Battery) fault(active);
     }
     const bool calibrated = (simulated() || bootCalibrated_) && !calibration_.active() && !saving_;
-    const bool gravityAgrees = simulated() || safety_.gravityAllowsArm(
-        settings_.safety, inclination.accel, inclination.sideways, settings_.motion.trim);
-    const bool upright = calibrated && active == Fault::None && gravityAgrees &&
-        safety_.canArm(settings_.safety, in, settings_.motion.trim, simulated() ? 30.f : 5.f);
+    const char* armIssue = safety_.armPoseIssue(settings_.safety, in, settings_.motion.trim,
+                                              simulated(), inclination.accel, inclination.sideways);
+    if (saving_) armIssue = "Wait for settings to finish saving.";
+    else if (!calibrated) armIssue = "Hold the chassis still while the IMU calibrates.";
+    else if (active == Fault::Timing) armIssue = "Wait for the control loop timing to settle.";
+    else if (!armIssue && active != Fault::None) armIssue = "Clear the active safety condition before arming.";
+    const bool upright = armIssue == nullptr;
     const bool confirmed = mode_.activationReady(now, upright, settings_.safety.armConfirmMs);
     const bool driveSafe = active == Fault::None && safety_.canDrive(settings_.safety, in);
     sample_.canArm = mode_.state() == OperatingState::WaitingUpright && (simulated() ? upright : confirmed);
+    sample_.armHint = sample_.canArm ? "" : (armIssue ? armIssue : "Hold this position until arming is ready.");
     sample_.canRearm = mode_.latchedFault() != Fault::None && calibrated && SafetySupervisor::canRearm(active);
     const auto driveNow = static_cast<uint64_t>(esp_timer_get_time());
     if (mode_.driving() && (!driveSafe || drive.client != driveClient_ || !online(driveClient_) ||
@@ -505,6 +511,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_.neutral = drive.forward == 0 && drive.turn == 0;
     sample_.canArm &= mode_.state() == OperatingState::WaitingUpright && !calibration_.active() &&
         in.valid && !saving_;
+    if (mode_.state() != OperatingState::WaitingUpright) sample_.armHint = "";
     sample_.canRearm &= mode_.latchedFault() != Fault::None;
     sample_.canDrive = mode_.state() == OperatingState::Balancing && driveSafe;
     sample_.valid = in.valid;
@@ -513,6 +520,13 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_[DriveOffset] = balance_.driveOffset();
     sample_[BalanceCorrection] = correction.balance;
     sample_[SteeringCorrection] = correction.steering;
+    const auto wheels = encoders_.sample(now, settings_.encoders);
+    sample_[LeftEncoderCount] = wheels[0].count;
+    sample_[RightEncoderCount] = wheels[1].count;
+    sample_[LeftWheelSpeed] = wheels[0].speed;
+    sample_[RightWheelSpeed] = wheels[1].speed;
+    sample_[WheelSpeed] = (wheels[0].speed + wheels[1].speed) * .5f;
+    sample_[WheelPosition] = (wheels[0].distance + wheels[1].distance) * .5f;
     collect(raw, inclination, in, result, drive);
     sample_[Battery] = simulated() ? NAN : battery_;
     sample_[LoopUs] = esp_timer_get_time() - now;

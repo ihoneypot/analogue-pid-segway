@@ -46,6 +46,11 @@ struct SimulationConfig {
     Waveform waveform = Waveform::Sine;
     float amplitude = 5, frequency = .5f, offset = 0, noise = 0, disturbance = 5;
 };
+struct EncoderConfig {
+    bool enabled = false, invertLeft = false, invertRight = false;
+    int leftCountsPerRev = 0, rightCountsPerRev = 0;
+    float wheelDiameterMm = 0;
+};
 struct Settings {
     ControllerKind controller = ControllerKind::Digital;
     int controlHz = 200, telemetryHz = 25;
@@ -55,6 +60,7 @@ struct Settings {
     MotionConfig motion{};
     SafetyConfig safety{};
     SimulationConfig simulation{};
+    EncoderConfig encoders{};
 
     PIDConfig& pid() {
         if (controller == ControllerKind::Analog) return analog;
@@ -116,6 +122,12 @@ void settingFields(S& s, Visit f) {
     f("rightMax", s.motor.right.maximum, .05, 1);
     f("leftInvert", s.motor.left.invert, 0, 1);
     f("rightInvert", s.motor.right.invert, 0, 1);
+    f("encoderEnabled", s.encoders.enabled, 0, 1);
+    f("encoderInvertLeft", s.encoders.invertLeft, 0, 1);
+    f("encoderInvertRight", s.encoders.invertRight, 0, 1);
+    f("encoderLeftCountsPerRev", s.encoders.leftCountsPerRev, 0, 1000000);
+    f("encoderRightCountsPerRev", s.encoders.rightCountsPerRev, 0, 1000000);
+    f("wheelDiameterMm", s.encoders.wheelDiameterMm, 0, 1000);
     f("armAngle", s.safety.armAngle, 1, 15);
     f("armConfirmMs", s.safety.armConfirmMs, 100, 10000);
     f("recoveryAngle", s.safety.recoveryAngle, 1, 45);

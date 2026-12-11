@@ -21,7 +21,7 @@
       <button data-view="scope">Oscilloscope</button>
       <button data-view="system">System</button>
     </nav>
-    <div class="notice" aria-live="polite"><span id="fault"></span><span id="message"></span><span id="calibration-status"></span></div>
+    <div class="notice" aria-live="polite"><span id="fault"></span><span id="message"></span><span id="calibration-status"></span><span id="restart-status"></span></div>
 
     <section id="drive" class="view">
       <div class="drive-layout">
@@ -61,6 +61,10 @@
             <div><dt>Right motor</dt><dd data-reading="Right">—</dd></div>
             <div><dt>Left PWM duty</dt><dd data-reading="LeftPwm" data-scale="100" data-decimals="1" data-unit="%">—</dd></div>
             <div><dt>Right PWM duty</dt><dd data-reading="RightPwm" data-scale="100" data-decimals="1" data-unit="%">—</dd></div>
+            <div data-wheel-reading hidden><dt>Left encoder count</dt><dd data-reading="LeftEncoderCount" data-decimals="0">—</dd></div>
+            <div data-wheel-reading hidden><dt>Right encoder count</dt><dd data-reading="RightEncoderCount" data-decimals="0">—</dd></div>
+            <div data-wheel-reading hidden><dt>Left wheel speed</dt><dd data-reading="LeftWheelSpeed" data-unit="m/s">—</dd></div>
+            <div data-wheel-reading hidden><dt>Right wheel speed</dt><dd data-reading="RightWheelSpeed" data-unit="m/s">—</dd></div>
             <div><dt>PID controller</dt><dd id="active-controller">—</dd></div>
             <div><dt>Motor driver</dt><dd id="active-motor">—</dd></div>
             <div id="battery-reading" hidden><dt>Battery</dt><dd data-reading="Battery" data-unit="V">—</dd></div>
@@ -155,6 +159,7 @@
       <article class="card">
         <h2>Diagnostics</h2>
         <dl class="readings">
+          <div><dt>ESP32 reset reason</dt><dd id="reset-reason">—</dd></div>
           <div><dt>Control execution</dt><dd data-reading="LoopUs" data-unit="µs" data-decimals="0">—</dd></div>
           <div><dt>Control timing error</dt><dd data-reading="Jitter" data-unit="µs" data-decimals="0">—</dd></div>
           <div><dt>Missed deadlines</dt><dd data-reading="Deadlines" data-decimals="0">—</dd></div>

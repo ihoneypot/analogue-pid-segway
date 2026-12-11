@@ -114,15 +114,20 @@ int main() {
 
     SafetySupervisor safety;
     const SafetyConfig limits;
-    assert(!safety.canArm(limits, input));
+    assert(safety.armPoseIssue(limits, input, 0, true, NAN, NAN));
     assert(limits.armAngle == 3 && limits.armConfirmMs == 500);
-    assert(safety.gravityAllowsArm(limits, 1, -3, 1));
-    assert(!safety.gravityAllowsArm(limits, 1, 4, 1));
-    assert(!safety.gravityAllowsArm(limits, 1, NAN, 1));
+    const PIDInput nearNeutral{0, 1, 0, 0, true};
+    assert(!safety.armPoseIssue(limits, nearNeutral, 1, false, 1, -3));
+    assert(safety.armPoseIssue(limits, nearNeutral, 1, false, 1, 4));
+    assert(safety.armPoseIssue(limits, nearNeutral, 1, false, 1, NAN));
+    assert(safety.armPoseIssue(limits, nearNeutral, 1, false, 4.1f, 0));
+    const PIDInput moving{0, 1, 5, 0, true};
+    assert(safety.armPoseIssue(limits, moving, 1, false, 1, 0));
+    assert(!safety.armPoseIssue(limits, moving, 1, true, NAN, NAN));
     const PIDInput exactlyAtActivationAngle{0, 4, 0, 0, true};
     const PIDInput beyondActivationAngle{0, 4.1f, 0, 0, true};
-    assert(safety.canArm(limits, exactlyAtActivationAngle, 1));
-    assert(!safety.canArm(limits, beyondActivationAngle, 1));
+    assert(!safety.armPoseIssue(limits, exactlyAtActivationAngle, 1, false, 1, 0));
+    assert(safety.armPoseIssue(limits, beyondActivationAngle, 1, false, 1, 0));
     assert(safety.check(limits, beyondActivationAngle, true, true, true, false, NAN) == Fault::None);
     assert(limits.recoveryAngle == 10 && limits.fallAngle == 12);
     const PIDInput atRecoveryAngle{0, 10, 0, 0, true};

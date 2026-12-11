@@ -1,9 +1,10 @@
 #include "storage.h"
 #include <Preferences.h>
+#include <cstddef>
 
 namespace {
 struct Record {
-    uint32_t schema = 4;
+    uint32_t schema = 6;
     Settings settings;
 };
 struct MotionV1 { float trim, driveAngle, steering, setpointSlew; int balanceSign; };
@@ -26,6 +27,8 @@ struct LegacyRecord {
     Safety safety;
     SimulationConfig simulation;
 };
+using PreviousRecord = LegacyRecord<MotionConfig, SafetyConfig>;
+static_assert(sizeof(PreviousRecord) == offsetof(Record, settings) + offsetof(Settings, encoders));
 constexpr char storeName[] = "segway";
 constexpr char settingsKey[] = "settings";
 
@@ -63,12 +66,17 @@ bool SettingsStore::load(Settings& out) const {
     Settings settings;
     if (length == sizeof(Record)) {
         Record record;
-        if (!readRecord(nvs, record) || (record.schema != Record{}.schema && record.schema != 3)) return false;
+        if (!readRecord(nvs, record) || record.schema != Record{}.schema) return false;
         settings = record.settings;
-        if (record.schema == 3) {
-            settings.motor = {};
-            settings.safety.autoBalance = false;
-        }
+    } else if (length == sizeof(PreviousRecord)) {
+        PreviousRecord old{};
+        if (!readRecord(nvs, old) || old.schema < 3 || old.schema > 5) return false;
+        settings = migrate(old, old.motion.returnSlew);
+        settings.safety = old.safety;
+        settings.safety.autoBalance = false;
+        if (old.schema >= 4) settings.motor = old.motor;
+        settings.motor.left.minimum = 0;
+        settings.motor.right.minimum = 0;
     } else if (length == sizeof(LegacyRecord<MotionConfig, SafetyV2>)) {
         LegacyRecord<MotionConfig, SafetyV2> old{};
         if (!readRecord(nvs, old) || old.schema != 2) return false;

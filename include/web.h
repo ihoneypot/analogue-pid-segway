@@ -32,6 +32,8 @@ private:
     httpd_handle_t server_ = nullptr;
     bool dashboardReady_ = false;
     uint32_t clientSequence_ = 0, sequence_ = 0, dropped_ = 0;
+    uint32_t bootId_ = 0;
+    const char* resetReason_ = "Unknown";
     uint64_t lastSlot_ = 0, lastBroadcast_ = 0;
     float telemetryHz_ = 0;
     std::atomic<bool> workQueued_{false};

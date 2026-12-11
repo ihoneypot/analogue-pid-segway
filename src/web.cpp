@@ -5,7 +5,10 @@
 #include <WiFi.h>
 #include <cJSON.h>
 #include <esp_netif.h>
+#include <esp_random.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
+#include <lwip/sockets.h>
 #include <cstring>
 #include <memory>
 #include <type_traits>
@@ -122,10 +125,35 @@ const char* stateName(OperatingState state) {
 Json jsonObject() { return Json(cJSON_CreateObject(), cJSON_Delete); }
 JsonText print(const cJSON* doc) { return JsonText(cJSON_PrintUnformatted(doc), cJSON_free); }
 
-JsonText schema(const Status& status) {
+const char* resetReasonName(esp_reset_reason_t reason) {
+    switch (reason) {
+        case ESP_RST_POWERON: return "Power on";
+        case ESP_RST_EXT: return "External reset";
+        case ESP_RST_SW: return "Software reset";
+        case ESP_RST_PANIC: return "Firmware panic";
+        case ESP_RST_INT_WDT: return "Interrupt watchdog";
+        case ESP_RST_TASK_WDT: return "Task watchdog";
+        case ESP_RST_WDT: return "Watchdog";
+        case ESP_RST_BROWNOUT: return "Brownout";
+        case ESP_RST_USB: return "USB reset";
+        case ESP_RST_JTAG: return "JTAG reset";
+        case ESP_RST_PWR_GLITCH: return "Power glitch";
+        default: return "Unknown";
+    }
+}
+
+int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
+    // IDF checks only for a negative result. A short write also invalidates the frame.
+    const auto sent = ::send(socket, data, size, flags);
+    return sent == static_cast<ssize_t>(size) ? sent : HTTPD_SOCK_ERR_FAIL;
+}
+
+JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) {
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "config");
     cJSON_AddStringToObject(msg.get(), "version", board::version);
+    cJSON_AddNumberToObject(msg.get(), "bootId", bootId);
+    cJSON_AddStringToObject(msg.get(), "resetReason", resetReason);
     cJSON_AddNumberToObject(msg.get(), "revision", status.sample.revision);
     cJSON_AddStringToObject(msg.get(), "controller", controllerName(status.settings.controller));
     cJSON_AddStringToObject(msg.get(), "motor", status.motorName);
@@ -134,6 +162,10 @@ JsonText schema(const Status& status) {
     cJSON_AddBoolToObject(msg.get(), "analogAvailable", status.analogueInstalled);
     cJSON_AddBoolToObject(msg.get(), "batteryAvailable", status.batterySensing);
     cJSON_AddItemToObject(msg.get(), "settings", encodeSettings(status.settings));
+    const auto& encoders = status.settings.encoders;
+    const bool readingWheels = encoders.enabled && status.settings.controller != ControllerKind::Simulation;
+    const bool leftScaled = readingWheels && encoders.leftCountsPerRev && encoders.wheelDiameterMm > 0;
+    const bool rightScaled = readingWheels && encoders.rightCountsPerRev && encoders.wheelDiameterMm > 0;
     auto* specs = cJSON_AddArrayToObject(msg.get(), "signals");
     for (size_t i = 0; i < SignalCount; ++i) {
         const auto& signal = signals[i];
@@ -149,6 +181,11 @@ JsonText schema(const Status& status) {
         }
         if (i == P || i == I || i == D || i == Integral || i == Derivative) {
             if (status.settings.controller == ControllerKind::Analog) source = status.sample.pidTerms;
+        }
+        if (((i == LeftEncoderCount || i == RightEncoderCount) && !readingWheels) ||
+            (i == LeftWheelSpeed && !leftScaled) || (i == RightWheelSpeed && !rightScaled) ||
+            ((i == WheelSpeed || i == WheelPosition) && !(leftScaled && rightScaled))) {
+            source = Source::Unavailable;
         }
         cJSON_AddStringToObject(entry, "source", sourceName(source));
         cJSON_AddItemToArray(specs, entry);
@@ -168,6 +205,7 @@ JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, fl
     cJSON_AddStringToObject(msg.get(), "state", stateName(t.state));
     cJSON_AddBoolToObject(msg.get(), "autoPending", t.autoPending);
     cJSON_AddBoolToObject(msg.get(), "canArm", t.canArm);
+    cJSON_AddStringToObject(msg.get(), "armHint", t.armHint);
     cJSON_AddBoolToObject(msg.get(), "canRearm", t.canRearm);
     cJSON_AddBoolToObject(msg.get(), "canDrive", t.canDrive);
     cJSON_AddBoolToObject(msg.get(), "neutral", t.neutral);
@@ -229,6 +267,8 @@ bool accessPointMatchesBuild() {
 }
 
 bool WebService::begin() {
+    resetReason_ = resetReasonName(esp_reset_reason());
+    Serial.printf("ESP32 reset reason: %s\n", resetReason_);
     if (LittleFS.begin(false)) {
         auto marker = LittleFS.open("/dashboard-version.txt");
         char version[sizeof(board::dashboardVersion) - 1];
@@ -249,6 +289,7 @@ bool WebService::begin() {
         Serial.println("Wi-Fi: access point startup failed");
         return false;
     }
+    bootId_ = esp_random();
     if (!accessPointMatchesBuild()) {
         Serial.println("Wi-Fi: active access point credentials differ from the build");
         WiFi.softAPdisconnect(true);
@@ -345,6 +386,10 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
     const int socket = httpd_req_to_sockfd(req);
     if (req->method == HTTP_GET) {
         if (!allowedOrigin(req)) return ESP_FAIL;
+        // A slow WebSocket must release the shared HTTP task promptly.
+        const timeval sendTimeout{0, 250000};
+        if (setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof sendTimeout) != 0 ||
+            httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) return ESP_FAIL;
         uint32_t token = ++web.clientSequence_;
         if (!token) token = ++web.clientSequence_;
         auto* session = new (std::nothrow) Session{&web, token};
@@ -377,7 +422,10 @@ bool WebService::send(int socket, const char* data, size_t size) {
     frame.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(data));
     frame.len = size;
     const bool sent = httpd_ws_send_frame_async(server_, socket, &frame) == ESP_OK;
-    if (!sent) httpd_sess_trigger_close(server_, socket);
+    if (!sent) {
+        shutdown(socket, SHUT_RDWR);
+        httpd_sess_trigger_close(server_, socket);
+    }
     return sent;
 }
 
@@ -487,7 +535,7 @@ void WebService::broadcast() {
         auto* session = static_cast<Session*>(httpd_sess_get_ctx(server_, socket));
         if (!session) continue;
         if (session->schemaRevision != t.revision) {
-            if (!config) config = schema(state);
+            if (!config) config = schema(state, bootId_, resetReason_);
             if (!config || !send(socket, config.get(), std::strlen(config.get()))) continue;
             session->schemaRevision = t.revision;
         }

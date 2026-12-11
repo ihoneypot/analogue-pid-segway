@@ -1,6 +1,7 @@
 #pragma once
 #include "balance.h"
 #include "controllers.h"
+#include "encoders.h"
 #include "hardware.h"
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -68,6 +69,7 @@ private:
     const bool analogueInstalled_;
     SensorFusion fusion_;
     ImuCalibration calibration_;
+    WheelEncoders encoders_;
     SimulationInput simulation_;
     BalanceController balance_;
     BalanceMode mode_;

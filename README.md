@@ -1,6 +1,6 @@
 # ESP32-C3 Segway controller
 
-Controller for a small two-wheel balancing robot with an L298N dual motor driver and two Modelcraft RB350050-0A101R 12 V gearmotors. The firmware runs the digital PID at 200 Hz by default and hosts a phone-friendly controller, tuning panel, oscilloscope and CSV logger on its own Wi-Fi network. Simulation runs without an MPU6050 or motor power.
+Controller for a small two-wheel balancing robot with an L298N dual motor driver and two JGB37-520 brushed gearmotors with quadrature encoders. The firmware runs the digital PID at 200 Hz by default and hosts a phone-friendly controller, tuning panel, oscilloscope and CSV logger on its own Wi-Fi network. Simulation runs without an MPU6050 or motor power.
 
 ## Flash and connect
 
@@ -35,8 +35,8 @@ To check the browser with no motor power, select **System → Simulation**, appl
 
 ## Bring-up
 
-- [L298N wiring and Modelcraft motor supply](docs/wiring.md)
-- [IMU calibration, PID tuning and safety checks](docs/bringup.md)
+- [L298N, JGB37-520 and encoder wiring](docs/wiring.md)
+- [Encoder and IMU calibration, PID tuning and safety checks](docs/bringup.md)
 - [Firmware architecture and backend integration](docs/architecture.md)
 - [WebSocket and CSV formats](docs/protocol.md)
 
@@ -46,7 +46,7 @@ Upload both images for a dashboard update. The firmware checks the LittleFS dash
 
 The controller can calibrate and balance at startup with the phone disconnected. The default activation window is **±3° from neutral for 500 ms**. Adjust both settings in **System**. **Automatic self-balancing** in **Drive** controls activation from standby. After balance starts, **Enable manual driving** unlocks the joystick for that browser. Follow the powered bench checks before enabling motor power. An IMU-only build can hold a tuned inclination and may still drift along the floor.
 
-Fresh settings and upgrades from the previous driver start with automatic activation off. An upgrade retains IMU calibration, PID settings and the saved motion limits. It loads the L298N motor settings with 4 kHz PWM and zero minimum duty. After the powered bench checks, enable **Automatic self-balancing** in **Drive** and use **Save to ESP32** while disarmed.
+Fresh settings and upgrades start with automatic activation off. The JGB37-520 upgrade retains IMU calibration, PID settings and the saved motion limits. It resets minimum motor duty so you can measure the new motors' starting duty. After the powered bench checks, enable **Automatic self-balancing** in **Drive** and use **Save to ESP32** while disarmed.
 
 The host-side smoke check covers PID limits, simulated input, startup and fault transitions, neutral correction, drive timeouts, ramps and steering priority.
 

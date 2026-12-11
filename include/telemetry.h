@@ -64,9 +64,13 @@
     X(DriveOffset, "Driving setpoint offset", "°", "PID inputs", Calculated) \
     X(BalanceCorrection, "Balancing motor correction", "1", "Motors", Calculated) \
     X(SteeringCorrection, "Steering motor correction", "1", "Motors", Calculated) \
-    X(WheelSpeed, "Wheel speed", "m/s", "Motion feedback", Unavailable) \
-    X(WheelPosition, "Wheel position", "m", "Motion feedback", Unavailable) \
-    X(SideTilt, "Sideways inclination", "°", "IMU", Calculated)
+    X(WheelSpeed, "Mean wheel speed", "m/s", "Motion feedback", Calculated) \
+    X(WheelPosition, "Mean wheel displacement", "m", "Motion feedback", Calculated) \
+    X(SideTilt, "Sideways inclination", "°", "IMU", Calculated) \
+    X(LeftEncoderCount, "Left encoder count", "count", "Motion feedback", Measured) \
+    X(RightEncoderCount, "Right encoder count", "count", "Motion feedback", Measured) \
+    X(LeftWheelSpeed, "Left wheel speed", "m/s", "Motion feedback", Calculated) \
+    X(RightWheelSpeed, "Right wheel speed", "m/s", "Motion feedback", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,
@@ -95,6 +99,7 @@ struct Telemetry {
     OperatingState state = OperatingState::Initialising;
     Fault fault = Fault::None;
     const char* calibrationMessage = "";
+    const char* armHint = "";
     Source pidTerms = Source::Unavailable;
     std::array<float, SignalCount> values;
 
