@@ -36,7 +36,9 @@ private:
     uint32_t sendFailures_ = 0, busySkips_ = 0;
     const char* resetReason_ = "Unknown";
     uint64_t lastSlot_ = 0, lastBroadcast_ = 0;
+    uint64_t nextWifiSampleUs_ = 0;
     float telemetryHz_ = 0;
+    std::atomic<int> weakestStationRssi_{0};
     std::atomic<bool> workQueued_{false};
     Pending pending_;
 };

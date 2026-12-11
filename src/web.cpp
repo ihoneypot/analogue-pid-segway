@@ -146,14 +146,40 @@ const char* resetReasonName(esp_reset_reason_t reason) {
     }
 }
 
-int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
-    // IDF checks only for a negative result. A short write also invalidates the frame.
-    const auto sent = ::send(socket, data, size, flags);
-    if (sent == static_cast<ssize_t>(size)) return sent;
+bool fullWrite(ssize_t sent, size_t size) {
+    if (sent == static_cast<ssize_t>(size)) return true;
     if (sent < 0) Serial.printf("WebSocket: socket write failed (errno %d)\n", errno);
     else Serial.printf("WebSocket: short write (%d of %u bytes)\n",
                        static_cast<int>(sent), static_cast<unsigned>(size));
-    return HTTPD_SOCK_ERR_FAIL;
+    return false;
+}
+
+int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
+    // IDF checks only for a negative result. A short write also invalidates the frame.
+    const auto sent = ::send(socket, data, size, flags);
+    return fullWrite(sent, size) ? sent : HTTPD_SOCK_ERR_FAIL;
+}
+
+bool sendTextFrame(int socket, const char* data, size_t size) {
+    // Queue the complete unmasked server text frame in one TCP write.
+    uint8_t header[10]{0x81};
+    size_t headerSize = 2;
+    if (size < 126) {
+        header[1] = static_cast<uint8_t>(size);
+    } else {
+        const size_t lengthBytes = size <= UINT16_MAX ? 2 : 8;
+        header[1] = lengthBytes == 2 ? 126 : 127;
+        headerSize += lengthBytes;
+        const uint64_t length = size;
+        for (size_t i = 0; i < lengthBytes; ++i) {
+            header[headerSize - 1 - i] = static_cast<uint8_t>(length >> (8 * i));
+        }
+    }
+    iovec parts[]{{header, headerSize}, {const_cast<char*>(data), size}};
+    msghdr message{};
+    message.msg_iov = parts;
+    message.msg_iovlen = 2;
+    return fullWrite(::sendmsg(socket, &message, 0), headerSize + size);
 }
 
 bool socketBackedUp(int socket) {
@@ -211,7 +237,7 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) 
 }
 
 JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, float hz,
-                   uint32_t sendFailures, uint32_t busySkips) {
+                   uint32_t sendFailures, uint32_t busySkips, int weakestRssi) {
     const auto& t = status.sample;
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "telemetry");
@@ -245,6 +271,9 @@ JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, fl
                 break;
             case WebSocketSendFailures: value = cJSON_CreateNumber(sendFailures); break;
             case WebSocketBusySkips: value = cJSON_CreateNumber(busySkips); break;
+            case WifiClientRssi:
+                value = weakestRssi < 0 ? cJSON_CreateNumber(weakestRssi) : cJSON_CreateNull();
+                break;
             default: value = number(t.values[i]); break;
         }
         cJSON_AddItemToArray(values, value);
@@ -426,6 +455,10 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
         const timeval sendTimeout{0, 500000};
         if (setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof sendTimeout) != 0 ||
             httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) return ESP_FAIL;
+        const int noDelay = 1;
+        if (setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof noDelay) != 0) {
+            Serial.printf("WebSocket: could not enable TCP_NODELAY (errno %d)\n", errno);
+        }
         uint32_t token = ++web.clientSequence_;
         if (!token) token = ++web.clientSequence_;
         auto* session = new (std::nothrow) Session{&web, token};
@@ -453,11 +486,7 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
 }
 
 bool WebService::send(int socket, const char* data, size_t size) {
-    httpd_ws_frame_t frame{};
-    frame.type = HTTPD_WS_TYPE_TEXT;
-    frame.payload = reinterpret_cast<uint8_t*>(const_cast<char*>(data));
-    frame.len = size;
-    const bool sent = httpd_ws_send_frame_async(server_, socket, &frame) == ESP_OK;
+    const bool sent = sendTextFrame(socket, data, size);
     if (!sent) {
         ++sendFailures_;
         shutdown(socket, SHUT_RDWR);
@@ -533,7 +562,20 @@ esp_err_t WebService::receive(httpd_req_t* req, uint32_t client, const char* dat
 }
 
 void WebService::poll() {
-    if (!server_ || workQueued_.exchange(true)) return;
+    if (!server_) return;
+    const uint64_t now = esp_timer_get_time();
+    if (now >= nextWifiSampleUs_) {
+        nextWifiSampleUs_ = now + 1000000;
+        wifi_sta_list_t stations{};
+        int weakest = 0;
+        if (esp_wifi_ap_get_sta_list(&stations) == ESP_OK) {
+            for (int i = 0; i < stations.num; ++i) {
+                weakest = std::min<int>(weakest, stations.sta[i].rssi);
+            }
+        }
+        weakestStationRssi_.store(weakest);
+    }
+    if (workQueued_.exchange(true)) return;
     if (httpd_queue_work(server_, work, this) != ESP_OK) workQueued_ = false;
 }
 
@@ -591,7 +633,8 @@ void WebService::broadcast() {
         if (!sample) {
             if (lastBroadcast_) telemetryHz_ += .1f * (1000000.f / (now - lastBroadcast_) - telemetryHz_);
             lastBroadcast_ = now;
-            sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_, busySkips_);
+            sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_, busySkips_,
+                               weakestStationRssi_.load());
         }
         if (sample) send(socket, sample.get(), std::strlen(sample.get()));
     }

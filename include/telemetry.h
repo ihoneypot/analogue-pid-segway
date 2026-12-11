@@ -76,7 +76,8 @@
     X(WifiDisconnects, "Wi-Fi station disconnects", "count", "System", Calculated) \
     X(WifiDisconnectReason, "Last Wi-Fi disconnect reason", "code", "System", Measured) \
     X(WebSocketSendFailures, "WebSocket send failures", "count", "System", Calculated) \
-    X(WebSocketBusySkips, "Samples skipped for busy sockets", "count", "System", Calculated)
+    X(WebSocketBusySkips, "Samples skipped for busy sockets", "count", "System", Calculated) \
+    X(WifiClientRssi, "Weakest Wi-Fi client signal", "dBm", "System", Measured)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,
