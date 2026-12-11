@@ -1,20 +1,20 @@
-# ESP32-C3 Segway controller
+# ESP32 Segway controller
 
 Controller for a small two-wheel balancing robot with an L298N dual motor driver and two JGB37-520 brushed gearmotors with quadrature encoders. The firmware runs the digital PID at 200 Hz by default and hosts a phone-friendly controller, tuning panel, oscilloscope and CSV logger on its own Wi-Fi network. Simulation runs without an MPU6050 or motor power.
 
 ## Flash and connect
 
-The PlatformIO environment targets the **LOLIN C3 Mini** and pins Arduino ESP32 3.3.8 with ESP-IDF 5.5.4. Wire, WiFi, Preferences and LittleFS come with that Arduino core. The HTTP and WebSocket server and cJSON come with ESP-IDF.
+The default PlatformIO target is the dual-core **DOIT ESP32 DevKit V1** (`esp32doit-devkit-v1`) with Arduino at 115200 baud. Select `lolin_c3_mini` to build for the C3 wiring. The current build uses Arduino ESP32 3.3.8 with ESP-IDF 5.5.4. Wire, WiFi, Preferences and LittleFS come with Arduino. The HTTP server, GPTimer and cJSON come with ESP-IDF.
 
 Keep motor power disconnected during initial upload and Wi-Fi checks. Close any serial monitor before uploading, then reopen it and reset the board to capture startup output.
 
 ```sh
-pio run -e lolin_c3_mini -t upload
-pio run -e lolin_c3_mini -t uploadfs
+pio run -e esp32doit-devkit-v1 -t upload
+pio run -e esp32doit-devkit-v1 -t uploadfs
 pio device monitor -b 115200
 ```
 
-1. Join **Segway-ESP32-EA04** in the phone's Wi-Fi settings. This project's LOLIN build sets the SSID in [platformio.ini](platformio.ini). Use the password in [include/board.h](include/board.h). If it changed since the last flash, forget the saved network first.
+1. Join **Segway-ESP32-EA04** in the phone's Wi-Fi settings. If both controllers are available, power one at a time so the phone joins the intended board. The SSID is configured in [platformio.ini](platformio.ini) and the password in [include/board.h](include/board.h). If the password changed since the last flash, forget the saved network first.
 2. Stay connected if the phone reports that internet access is unavailable.
 3. Open **http://192.168.4.1** in the browser. The explicit HTTP scheme selects the ESP32's local web interface.
 4. To change the Wi-Fi password, edit `SEGWAY_AP_PASSWORD` or supply it as a quoted build-time definition, then upload the firmware again. Use 8–63 characters.
@@ -22,6 +22,8 @@ pio device monitor -b 115200
 For a fresh Wi-Fi profile during troubleshooting, override `SEGWAY_AP_SSID` in the build. The boot log shows the active SSID and BSSID and confirms the driver loaded the configured passphrase.
 
 The LOLIN build sets Wi-Fi transmit power to 8.5 dBm for the C3 Mini v1.0. The startup log confirms when the setting is applied. [WEMOS Wi-Fi notes](https://www.wemos.cc/en/latest/c3/c3_mini_1_0_0.html#about-wifi).
+
+On the DevKit V1, Wi-Fi, network polling and the HTTP/WebSocket server run on core 0. The balance task, its hardware timer interrupt, MPU6050 and wheel encoder handling run on core 1. The USB startup log reports both core assignments.
 
 | Serial output | Meaning |
 | --- | --- |
@@ -41,6 +43,8 @@ To check the browser with no motor power, select **System → Simulation**, appl
 - [WebSocket and CSV formats](docs/protocol.md)
 
 Upload firmware and LittleFS independently. **Save to ESP32** stores the current configuration in NVS. **Load from ESP32** restores it. Save after changing settings or calibration if you want them to persist across reboot. **Restore defaults** applies the factory configuration in RAM.
+
+Each board has its own NVS. Use **Download JSON** on the old controller to reference its PID gains, motor and encoder inversion settings and wheel geometry. Recalibrate the IMU and check both motor directions on the DevKit before enabling automatic balancing.
 
 Upload both images for a dashboard update. The firmware checks the LittleFS dashboard version and reports an upload instruction when the files are missing or mismatched. **Enable manual driving** is above the joystick in **Drive** and becomes available after balance starts.
 

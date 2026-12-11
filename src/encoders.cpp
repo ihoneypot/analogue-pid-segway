@@ -36,12 +36,14 @@ void WheelEncoders::setEnabled(bool enable) {
         for (auto& channel : channels_) {
             gpio_isr_handler_remove(static_cast<gpio_num_t>(channel.pins.a));
             gpio_isr_handler_remove(static_cast<gpio_num_t>(channel.pins.b));
+#if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
             for (auto& filter : channel.filters) {
                 if (!filter) continue;
                 gpio_glitch_filter_disable(filter);
                 gpio_del_glitch_filter(filter);
                 filter = nullptr;
             }
+#endif
         }
         enabled_ = false;
         return;
@@ -63,6 +65,7 @@ void WheelEncoders::setEnabled(bool enable) {
         channel.ticksPerSecond = NAN;
         const auto a = static_cast<gpio_num_t>(channel.pins.a);
         const auto b = static_cast<gpio_num_t>(channel.pins.b);
+#if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
         const gpio_num_t pins[]{a, b};
         for (size_t i = 0; i < channel.filters.size(); ++i) {
             const gpio_pin_glitch_filter_config_t config{GLITCH_FILTER_CLK_SRC_DEFAULT, pins[i]};
@@ -72,6 +75,7 @@ void WheelEncoders::setEnabled(bool enable) {
                 ESP_LOGW("encoders", "Cannot enable glitch filter on GPIO %d", pins[i]);
             }
         }
+#endif
         channel.phase = phase(REG_READ(GPIO_IN_REG), channel.maskA, channel.maskB);
         if (gpio_set_intr_type(a, GPIO_INTR_ANYEDGE) != ESP_OK ||
             gpio_set_intr_type(b, GPIO_INTR_ANYEDGE) != ESP_OK ||
@@ -98,7 +102,7 @@ std::array<WheelReading, 2> WheelEncoders::sample(uint64_t nowUs, const EncoderC
     for (size_t i = 0; i < readings.size(); ++i) {
         auto& channel = channels_[i];
         const uint32_t ticks = channel.ticks;
-        // The aligned 32-bit read is atomic on the C3. Unsigned subtraction handles rollover.
+        // The aligned 32-bit read is atomic. Unsigned subtraction handles rollover.
         channel.count += static_cast<int32_t>(ticks - channel.lastTicks);
         channel.lastTicks = ticks;
         if (updateSpeed) {

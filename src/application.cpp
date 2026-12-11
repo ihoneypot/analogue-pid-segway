@@ -1,4 +1,6 @@
 #include "application.h"
+#include "board.h"
+#include <esp_attr.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 
@@ -10,6 +12,8 @@ Application::Application(Mpu6050& imu, IPIDController& digital, IPIDController& 
 
 bool Application::begin(const Settings& initial) {
     physical_.begin();
+    // The timer and GPIO interrupt service are allocated on the calling core.
+    if (xPortGetCoreID() != board::controlCore) return false;
     simulated_.begin();
     pid_->begin();
     pid_->configure(settings_.digital);
@@ -19,12 +23,15 @@ bool Application::begin(const Settings& initial) {
     if (result == ESP_ERR_INVALID_STATE) result = esp_task_wdt_init(&watchdog);
     watchdogReady_ = result == ESP_OK;
 
-    esp_timer_create_args_t timerConfig{};
-    timerConfig.callback = tick;
-    timerConfig.arg = this;
-    timerConfig.name = "balance";
-    timerConfig.skip_unhandled_events = true;
-    if (esp_timer_create(&timerConfig, &timer_) != ESP_OK) return false;
+    gptimer_config_t timerConfig{};
+    timerConfig.clk_src = GPTIMER_CLK_SRC_DEFAULT;
+    timerConfig.direction = GPTIMER_COUNT_UP;
+    timerConfig.resolution_hz = 1000000;
+    timerConfig.intr_priority = 1;
+    gptimer_event_callbacks_t callbacks{tick};
+    if (gptimer_new_timer(&timerConfig, &timer_) != ESP_OK ||
+        gptimer_register_event_callbacks(timer_, &callbacks, this) != ESP_OK ||
+        gptimer_enable(timer_) != ESP_OK) return false;
     const int requestedRate = initial.controlHz;
     imuReady_ = imu_.begin(requestedRate);
     if (!apply(initial)) {
@@ -42,15 +49,27 @@ bool Application::begin(const Settings& initial) {
     }
     if (simulated() && mode_.state() == OperatingState::Initialising) mode_.waiting();
     publish();
-    if (xTaskCreate(task, "balance", 6144, this, 19, &task_) != pdPASS) return false;
-    return esp_timer_start_periodic(timer_, periodUs_) == ESP_OK;
+    if (xTaskCreatePinnedToCore(task, "balance", 6144, this, 19, &task_,
+                               board::controlCore) != pdPASS) return false;
+    return startTimer();
 }
 
-void Application::tick(void* arg) {
+bool IRAM_ATTR Application::tick(gptimer_handle_t, const gptimer_alarm_event_data_t*, void* arg) {
     auto& app = *static_cast<Application*>(arg);
-    xTaskNotifyGive(app.task_);
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(app.task_, &woken);
+    return woken == pdTRUE;
 }
 void Application::task(void* arg) { static_cast<Application*>(arg)->run(); }
+
+bool Application::startTimer() {
+    gptimer_alarm_config_t alarm{};
+    alarm.alarm_count = periodUs_;
+    alarm.flags.auto_reload_on_alarm = true;
+    return gptimer_set_raw_count(timer_, 0) == ESP_OK &&
+        gptimer_set_alarm_action(timer_, &alarm) == ESP_OK &&
+        gptimer_start(timer_) == ESP_OK;
+}
 
 void Application::run() {
     watchdogReady_ = watchdogReady_ && esp_task_wdt_add(nullptr) == ESP_OK;
@@ -64,10 +83,10 @@ void Application::run() {
         frame(now, std::clamp(static_cast<float>(dtUs) * 1e-6f, .0001f, .05f), dtUs);
         if (watchdogReady_) esp_task_wdt_reset();
         if (oldPeriod != periodUs_) {
-            esp_timer_stop(timer_);
+            const bool stopped = gptimer_stop(timer_) == ESP_OK;
             ulTaskNotifyTake(pdTRUE, 0);
             previous = 0;
-            if (esp_timer_start_periodic(timer_, periodUs_) != ESP_OK) {
+            if (!stopped || !startTimer()) {
                 fault(Fault::Timing);
                 publish();
             }

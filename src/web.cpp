@@ -375,6 +375,7 @@ bool WebService::begin() {
     Serial.printf("Wi-Fi: BSSID %s, configured passphrase verified\n", WiFi.softAPmacAddress().c_str());
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.core_id = board::networkCore;
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.stack_size = 8192;
     config.max_open_sockets = 6;
@@ -420,7 +421,7 @@ esp_err_t WebService::serve(httpd_req_t* req) {
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
         if (!web.dashboardReady_) {
             httpd_resp_set_status(req, "503 Service Unavailable");
-            return httpd_resp_sendstr(req, "Dashboard missing or outdated. Run pio run -e lolin_c3_mini -t uploadfs, then reload this page.");
+            return httpd_resp_sendstr(req, "Dashboard missing or outdated. Upload the matching LittleFS image, then reload this page.");
         }
         auto file = LittleFS.open(asset.path);
         if (!file) {

@@ -13,7 +13,9 @@ flowchart LR
     W <--> N["NVS configuration"]
 ```
 
-The esp_timer schedules a high-priority control task. Its frame reads the IMU with a bounded bus timeout, estimates tilt, evaluates the safety state, updates the selected PID and drives the selected motor backend. Timing, fault and validity fields travel in the same snapshot as the signals. HTTP code consumes the latest snapshot and skips missed slots rather than queuing control frames. NVS writes use a disarmed maintenance state.
+The hardware GPTimer alarm wakes a high-priority control task. Its frame reads the IMU with a bounded bus timeout, estimates tilt, evaluates the safety state, updates the selected PID and drives the selected motor backend. Timing, fault and validity fields travel in the same snapshot as the signals. HTTP consumes the latest snapshot and skips missed telemetry slots. NVS writes use a disarmed maintenance state.
+
+On the DOIT ESP32 DevKit V1, control initialization and the balance task run on core 1. The timer and encoder interrupts are allocated from that core. The network poller, Wi-Fi event task, TCP/IP and HTTP/WebSocket server run on core 0. The control task exchanges requests, joystick input and telemetry snapshots with the web server under a FreeRTOS spinlock. On the single-core C3, both application tasks use core 0.
 
 `Application` injects PID and motor implementations. `BalanceController` uses the common interfaces in `interfaces.h`. Settings validate against both value ranges and cross-field constraints. Controller switches require disabled outputs and preserve distinct PID profiles.
 
