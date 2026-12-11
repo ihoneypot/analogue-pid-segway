@@ -1,8 +1,8 @@
 #pragma once
 
 namespace board {
-    constexpr char version[] = "0.1.11";
-    constexpr char dashboardVersion[] = "6\n";
+    constexpr char version[] = "0.1.12";
+    constexpr char dashboardVersion[] = "7\n";
     #ifndef SEGWAY_AP_SSID
     #define SEGWAY_AP_SSID "Segway-ESP32"
     #endif

@@ -9,6 +9,7 @@
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <lwip/sockets.h>
+#include <cerrno>
 #include <cstring>
 #include <memory>
 #include <string_view>
@@ -148,7 +149,19 @@ const char* resetReasonName(esp_reset_reason_t reason) {
 int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
     // IDF checks only for a negative result. A short write also invalidates the frame.
     const auto sent = ::send(socket, data, size, flags);
-    return sent == static_cast<ssize_t>(size) ? sent : HTTPD_SOCK_ERR_FAIL;
+    if (sent == static_cast<ssize_t>(size)) return sent;
+    if (sent < 0) Serial.printf("WebSocket: socket write failed (errno %d)\n", errno);
+    else Serial.printf("WebSocket: short write (%d of %u bytes)\n",
+                       static_cast<int>(sent), static_cast<unsigned>(size));
+    return HTTPD_SOCK_ERR_FAIL;
+}
+
+bool socketBackedUp(int socket) {
+    fd_set writable;
+    FD_ZERO(&writable);
+    FD_SET(socket, &writable);
+    timeval immediate{};
+    return select(socket + 1, nullptr, &writable, nullptr, &immediate) == 0;
 }
 
 JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) {
@@ -198,7 +211,7 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) 
 }
 
 JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, float hz,
-                   uint32_t sendFailures) {
+                   uint32_t sendFailures, uint32_t busySkips) {
     const auto& t = status.sample;
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "telemetry");
@@ -231,6 +244,7 @@ JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, fl
                 value = disconnects ? cJSON_CreateNumber(wifiEvent & 0xffffu) : cJSON_CreateNull();
                 break;
             case WebSocketSendFailures: value = cJSON_CreateNumber(sendFailures); break;
+            case WebSocketBusySkips: value = cJSON_CreateNumber(busySkips); break;
             default: value = number(t.values[i]); break;
         }
         cJSON_AddItemToArray(values, value);
@@ -408,8 +422,8 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
     const int socket = httpd_req_to_sockfd(req);
     if (req->method == HTTP_GET) {
         if (!allowedOrigin(req)) return ESP_FAIL;
-        // A slow WebSocket must release the shared HTTP task promptly.
-        const timeval sendTimeout{0, 250000};
+        // Leave time for the larger configuration frame while bounding writes to a slow client.
+        const timeval sendTimeout{0, 500000};
         if (setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof sendTimeout) != 0 ||
             httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) return ESP_FAIL;
         uint32_t token = ++web.clientSequence_;
@@ -551,6 +565,11 @@ void WebService::broadcast() {
     const uint64_t now = esp_timer_get_time();
     const uint64_t period = 1000000u / state.settings.telemetryHz;
     const uint64_t slots = lastSlot_ ? (now - lastSlot_) / period : 1;
+    if (slots) {
+        lastSlot_ = lastSlot_ ? lastSlot_ + slots * period : now;
+        sequence_ += slots;
+        dropped_ += slots - 1;
+    }
     JsonText sample(nullptr, cJSON_free), config(nullptr, cJSON_free);
     for (size_t i = 0; i < count; ++i) {
         const int socket = sockets[i];
@@ -564,17 +583,17 @@ void WebService::broadcast() {
         }
         if (recipient == session->token && !ack(socket, receipt.id, receipt.ok, receipt.message)) continue;
         if (!slots) continue;
+        // Check before writing the header so a skipped sample never leaves a partial frame.
+        if (socketBackedUp(socket)) {
+            ++busySkips_;
+            continue;
+        }
         if (!sample) {
             if (lastBroadcast_) telemetryHz_ += .1f * (1000000.f / (now - lastBroadcast_) - telemetryHz_);
             lastBroadcast_ = now;
-            dropped_ += slots - 1;
-            sequence_ += slots;
-            sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_);
+            sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_, busySkips_);
         }
         if (sample) send(socket, sample.get(), std::strlen(sample.get()));
     }
-    if (slots) {
-        lastSlot_ = lastSlot_ ? lastSlot_ + slots * period : now;
-        if (!sample) lastBroadcast_ = 0;
-    }
+    if (slots && !sample) lastBroadcast_ = 0;
 }

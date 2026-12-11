@@ -75,7 +75,8 @@
     X(RightEncoderRejected, "Right rejected encoder edges", "count", "Motion feedback", Calculated) \
     X(WifiDisconnects, "Wi-Fi station disconnects", "count", "System", Calculated) \
     X(WifiDisconnectReason, "Last Wi-Fi disconnect reason", "code", "System", Measured) \
-    X(WebSocketSendFailures, "WebSocket send failures", "count", "System", Calculated)
+    X(WebSocketSendFailures, "WebSocket send failures", "count", "System", Calculated) \
+    X(WebSocketBusySkips, "Samples skipped for busy sockets", "count", "System", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,
