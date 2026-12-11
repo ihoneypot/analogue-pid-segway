@@ -11,11 +11,14 @@
 #include <lwip/sockets.h>
 #include <cstring>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 
 namespace {
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 using JsonText = std::unique_ptr<char, decltype(&cJSON_free)>;
+// Keep the event count and reason together across the Wi-Fi and HTTP tasks.
+std::atomic<uint32_t> wifiDisconnectEvent{0};
 
 const cJSON* field(const cJSON* o, const char* name) { return cJSON_GetObjectItemCaseSensitive(o, name); }
 
@@ -182,7 +185,8 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) 
         if (i == P || i == I || i == D || i == Integral || i == Derivative) {
             if (status.settings.controller == ControllerKind::Analog) source = status.sample.pidTerms;
         }
-        if (((i == LeftEncoderCount || i == RightEncoderCount) && !readingWheels) ||
+        if (((i == LeftEncoderCount || i == RightEncoderCount ||
+              i == LeftEncoderRejected || i == RightEncoderRejected) && !readingWheels) ||
             (i == LeftWheelSpeed && !leftScaled) || (i == RightWheelSpeed && !rightScaled) ||
             ((i == WheelSpeed || i == WheelPosition) && !(leftScaled && rightScaled))) {
             source = Source::Unavailable;
@@ -193,7 +197,8 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) 
     return print(msg.get());
 }
 
-JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, float hz) {
+JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, float hz,
+                   uint32_t sendFailures) {
     const auto& t = status.sample;
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "telemetry");
@@ -214,9 +219,21 @@ JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, fl
     cJSON_AddStringToObject(msg.get(), "fault", faultName(t.fault));
     cJSON_AddStringToObject(msg.get(), "calibrationMessage", t.calibrationMessage);
     auto* values = cJSON_AddArrayToObject(msg.get(), "v");
+    const uint32_t wifiEvent = wifiDisconnectEvent.load();
+    const uint32_t disconnects = wifiEvent >> 16;
     for (size_t i = 0; i < SignalCount; ++i) {
-        cJSON_AddItemToArray(values, i == Dropped ? cJSON_CreateNumber(dropped) :
-            i == TelemetryHz ? cJSON_CreateNumber(hz) : number(t.values[i]));
+        cJSON* value;
+        switch (i) {
+            case Dropped: value = cJSON_CreateNumber(dropped); break;
+            case TelemetryHz: value = cJSON_CreateNumber(hz); break;
+            case WifiDisconnects: value = cJSON_CreateNumber(disconnects); break;
+            case WifiDisconnectReason:
+                value = disconnects ? cJSON_CreateNumber(wifiEvent & 0xffffu) : cJSON_CreateNull();
+                break;
+            case WebSocketSendFailures: value = cJSON_CreateNumber(sendFailures); break;
+            default: value = number(t.values[i]); break;
+        }
+        cJSON_AddItemToArray(values, value);
     }
     return print(msg.get());
 }
@@ -238,10 +255,13 @@ void reportAccessPointEvent(arduino_event_id_t event, arduino_event_info_t info)
             Serial.printf("Wi-Fi: DHCP assigned %s\n", address.toString().c_str());
             break;
         }
-        case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
-            Serial.printf("Wi-Fi: client disconnected (reason %u)\n",
-                          static_cast<unsigned>(info.wifi_ap_stadisconnected.reason));
+        case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED: {
+            const uint32_t reason = info.wifi_ap_stadisconnected.reason;
+            const uint32_t count = std::min<uint32_t>((wifiDisconnectEvent.load() >> 16) + 1, 0xffffu);
+            wifiDisconnectEvent.store((count << 16) | reason);
+            Serial.printf("Wi-Fi: client disconnected (reason %u)\n", static_cast<unsigned>(reason));
             break;
+        }
         default:
             break;
     }
@@ -348,16 +368,18 @@ esp_err_t WebService::serve(httpd_req_t* req) {
         {"/app.js", "text/javascript; charset=utf-8"},
         {"/scope.js", "text/javascript; charset=utf-8"}
     };
-    const char* path = std::strcmp(req->uri, "/") == 0 ? "/index.html" : req->uri;
+    const std::string_view uri = req->uri;
+    auto path = uri.substr(0, uri.find('?'));
+    if (path == "/") path = "/index.html";
     const auto& web = *static_cast<WebService*>(req->user_ctx);
     for (const auto& asset : assets) {
-        if (std::strcmp(asset.path, path) != 0) continue;
+        if (path != asset.path) continue;
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
         if (!web.dashboardReady_) {
             httpd_resp_set_status(req, "503 Service Unavailable");
             return httpd_resp_sendstr(req, "Dashboard missing or outdated. Run pio run -e lolin_c3_mini -t uploadfs, then reload this page.");
         }
-        auto file = LittleFS.open(path);
+        auto file = LittleFS.open(asset.path);
         if (!file) {
             httpd_resp_set_status(req, "503 Service Unavailable");
             return httpd_resp_sendstr(req, "Web files missing. Run pio run -t uploadfs.");
@@ -423,6 +445,7 @@ bool WebService::send(int socket, const char* data, size_t size) {
     frame.len = size;
     const bool sent = httpd_ws_send_frame_async(server_, socket, &frame) == ESP_OK;
     if (!sent) {
+        ++sendFailures_;
         shutdown(socket, SHUT_RDWR);
         httpd_sess_trigger_close(server_, socket);
     }
@@ -546,7 +569,7 @@ void WebService::broadcast() {
             lastBroadcast_ = now;
             dropped_ += slots - 1;
             sequence_ += slots;
-            sample = telemetry(state, sequence_, dropped_, telemetryHz_);
+            sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_);
         }
         if (sample) send(socket, sample.get(), std::strlen(sample.get()));
     }

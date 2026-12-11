@@ -2,11 +2,13 @@
 #include "board.h"
 #include "settings.h"
 #include <array>
+#include <driver/gpio_filter.h>
 
 struct WheelReading {
     float count = NAN;
     float speed = NAN;
     float distance = NAN;
+    float rejectedEdges = NAN;
 };
 
 class WheelEncoders {
@@ -21,6 +23,8 @@ private:
         const board::EncoderPins pins;
         const uint32_t maskA, maskB;
         volatile uint32_t ticks = 0;
+        volatile uint32_t rejectedEdges = 0;
+        std::array<gpio_glitch_filter_handle_t, 2> filters{};
         uint8_t phase = 0;
         uint32_t lastTicks = 0;
         int64_t count = 0;

@@ -523,6 +523,8 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     const auto wheels = encoders_.sample(now, settings_.encoders);
     sample_[LeftEncoderCount] = wheels[0].count;
     sample_[RightEncoderCount] = wheels[1].count;
+    sample_[LeftEncoderRejected] = wheels[0].rejectedEdges;
+    sample_[RightEncoderRejected] = wheels[1].rejectedEdges;
     sample_[LeftWheelSpeed] = wheels[0].speed;
     sample_[RightWheelSpeed] = wheels[1].speed;
     sample_[WheelSpeed] = (wheels[0].speed + wheels[1].speed) * .5f;

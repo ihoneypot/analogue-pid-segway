@@ -70,7 +70,12 @@
     X(LeftEncoderCount, "Left encoder count", "count", "Motion feedback", Measured) \
     X(RightEncoderCount, "Right encoder count", "count", "Motion feedback", Measured) \
     X(LeftWheelSpeed, "Left wheel speed", "m/s", "Motion feedback", Calculated) \
-    X(RightWheelSpeed, "Right wheel speed", "m/s", "Motion feedback", Calculated)
+    X(RightWheelSpeed, "Right wheel speed", "m/s", "Motion feedback", Calculated) \
+    X(LeftEncoderRejected, "Left rejected encoder edges", "count", "Motion feedback", Calculated) \
+    X(RightEncoderRejected, "Right rejected encoder edges", "count", "Motion feedback", Calculated) \
+    X(WifiDisconnects, "Wi-Fi station disconnects", "count", "System", Calculated) \
+    X(WifiDisconnectReason, "Last Wi-Fi disconnect reason", "code", "System", Measured) \
+    X(WebSocketSendFailures, "WebSocket send failures", "count", "System", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,

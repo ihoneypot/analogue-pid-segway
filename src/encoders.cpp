@@ -2,6 +2,7 @@
 #include <driver/gpio.h>
 #include <esp_attr.h>
 #include <esp_intr_alloc.h>
+#include <esp_log.h>
 #include <soc/gpio_reg.h>
 #include <soc/soc.h>
 
@@ -23,7 +24,9 @@ uint8_t IRAM_ATTR phase(uint32_t inputs, uint32_t a, uint32_t b) {
 void IRAM_ATTR WheelEncoders::edge(void* arg) {
     auto& channel = *static_cast<Channel*>(arg);
     const uint8_t next = phase(REG_READ(GPIO_IN_REG), channel.maskA, channel.maskB);
-    channel.ticks = channel.ticks + steps[(channel.phase << 2) | next];
+    const auto step = steps[(channel.phase << 2) | next];
+    if (step) channel.ticks = channel.ticks + step;
+    else channel.rejectedEdges = channel.rejectedEdges + 1;
     channel.phase = next;
 }
 
@@ -33,6 +36,12 @@ void WheelEncoders::setEnabled(bool enable) {
         for (auto& channel : channels_) {
             gpio_isr_handler_remove(static_cast<gpio_num_t>(channel.pins.a));
             gpio_isr_handler_remove(static_cast<gpio_num_t>(channel.pins.b));
+            for (auto& filter : channel.filters) {
+                if (!filter) continue;
+                gpio_glitch_filter_disable(filter);
+                gpio_del_glitch_filter(filter);
+                filter = nullptr;
+            }
         }
         enabled_ = false;
         return;
@@ -49,11 +58,21 @@ void WheelEncoders::setEnabled(bool enable) {
     speedAtUs_ = 0;
     for (auto& channel : channels_) {
         channel.ticks = channel.lastTicks = 0;
+        channel.rejectedEdges = 0;
         channel.count = channel.speedOrigin = 0;
         channel.ticksPerSecond = NAN;
-        channel.phase = phase(REG_READ(GPIO_IN_REG), channel.maskA, channel.maskB);
         const auto a = static_cast<gpio_num_t>(channel.pins.a);
         const auto b = static_cast<gpio_num_t>(channel.pins.b);
+        const gpio_num_t pins[]{a, b};
+        for (size_t i = 0; i < channel.filters.size(); ++i) {
+            const gpio_pin_glitch_filter_config_t config{GLITCH_FILTER_CLK_SRC_DEFAULT, pins[i]};
+            auto& filter = channel.filters[i];
+            if (gpio_new_pin_glitch_filter(&config, &filter) != ESP_OK ||
+                gpio_glitch_filter_enable(filter) != ESP_OK) {
+                ESP_LOGW("encoders", "Cannot enable glitch filter on GPIO %d", pins[i]);
+            }
+        }
+        channel.phase = phase(REG_READ(GPIO_IN_REG), channel.maskA, channel.maskB);
         if (gpio_set_intr_type(a, GPIO_INTR_ANYEDGE) != ESP_OK ||
             gpio_set_intr_type(b, GPIO_INTR_ANYEDGE) != ESP_OK ||
             gpio_isr_handler_add(a, edge, &channel) != ESP_OK ||
@@ -90,6 +109,7 @@ std::array<WheelReading, 2> WheelEncoders::sample(uint64_t nowUs, const EncoderC
 
         auto& reading = readings[i];
         reading.count = static_cast<float>(channel.count) * signs[i];
+        reading.rejectedEdges = static_cast<float>(channel.rejectedEdges);
         if (countsPerRev[i] > 0 && circumference > 0) {
             const float metresPerCount = circumference / countsPerRev[i];
             reading.distance = reading.count * metresPerCount;

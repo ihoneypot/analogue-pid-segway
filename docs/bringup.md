@@ -19,6 +19,14 @@
 
 The MPU6050 still supplies the pitch and angular rate for balancing. Encoder readings are available in Drive, the oscilloscope and CSV, and the joystick requests a lean angle and steering differential.
 
+Check wheel polarity before using mean speed or displacement. Turn each wheel by hand in the direction it would roll the chassis forward and confirm each count increases. Use the encoder inversion field to correct a reversed count. In the raised-wheel motor test, verify that both wheels roll in the direction of the pitch correction. Use motor inversion for a wheel that physically turns the wrong way. Configure a new minimum duty only after checking directions. If duty rises without any encoder movement, use the lowest repeatable starting duty you observe on each side.
+
+## Connection dropouts
+
+Start a capture in **Oscilloscope** and leave it running through the reconnect. Compare **ESP32 reset reason**, **Wi-Fi station disconnects**, **Last Wi-Fi disconnect reason** and **WebSocket send failures** in **System → Diagnostics**. The counters apply to all connected devices. A `restart` row identifies an ESP32 reboot. An increase in station disconnects identifies a Wi-Fi association loss. An increase in send failures without a new boot or station disconnect points to the WebSocket path.
+
+With the chassis supported, compare short captures with **Read wheel encoders** enabled and disabled. Disarm before changing the setting. The two **Rejected encoder edges** traces count software decoder skips since enabling the inputs. A jump during motor activity can indicate noise or transitions that arrived too close together for the decoder. The ESP32-C3 hardware filter rejects pulses shorter than two input clock samples. Use separate ESP32 and motor supplies with a common ground for the bench comparison. [Espressif GPIO glitch filter](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32c3/api-reference/peripherals/gpio.html#gpio-glitch-filter)
+
 ## Direction and runaway checks
 
 - The dashboard shows the PWM duty commanded to each driver channel. If the balance correction stays at its limit for 300 ms without reducing pitch error by at least 0.5°, the firmware cuts motor output. Check the gyro and motor polarities and the output and minimum duty settings before trying again.

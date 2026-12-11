@@ -44,6 +44,8 @@ Upload firmware and LittleFS independently. **Save to ESP32** stores the current
 
 Upload both images for a dashboard update. The firmware checks the LittleFS dashboard version and reports an upload instruction when the files are missing or mismatched. **Enable manual driving** is above the joystick in **Drive** and becomes available after balance starts.
 
+Create release work branches from `develop` and commit each released firmware version with its matching dashboard. When dashboard assets change, update the marker in `include/board.h` and `data/dashboard-version.txt` and the asset URLs in `data/index.html` in the same commit.
+
 The controller can calibrate and balance at startup with the phone disconnected. The default activation window is **±3° from neutral for 500 ms**. Adjust both settings in **System**. **Automatic self-balancing** in **Drive** controls activation from standby. After balance starts, **Enable manual driving** unlocks the joystick for that browser. Follow the powered bench checks before enabling motor power. An IMU-only build can hold a tuned inclination and may still drift along the floor.
 
 Fresh settings and upgrades start with automatic activation off. The JGB37-520 upgrade retains IMU calibration, PID settings and the saved motion limits. It resets minimum motor duty so you can measure the new motors' starting duty. After the powered bench checks, enable **Automatic self-balancing** in **Drive** and use **Save to ESP32** while disarmed.
