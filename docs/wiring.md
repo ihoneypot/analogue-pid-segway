@@ -2,26 +2,28 @@
 
 Use the GPIO numbers on the LOLIN pinout and check the labels on the L298N module. Remove the **ENA** and **ENB** jumpers before attaching the ESP32 enable wires. Fit a 10 kΩ pull-down from each enable input to ground so the bridges stay disabled during reset. The L298N accepts the ESP32's 3.3 V control signals with its logic supply powered at 5 V. [WEMOS C3 Mini pinout](https://docs.wemos.cc/en/latest/c3/c3_mini_1_0_0.html) · [ST L298 datasheet, pp. 4–5](https://www.st.com/resource/en/datasheet/l298.pdf#page=4)
 
+Firmware 0.1.11 assigns L298N channel B to the physical left wheel and channel A to the physical right wheel. Verify the motor and encoder inversion settings for each physical side before floor testing.
+
 | LOLIN C3 Mini or supply | Connection |
 | --- | --- |
-| GPIO 5 | L298N ENA, left enable |
-| GPIO 21 (TX) | L298N IN1, left drive PWM |
-| GPIO 0 | L298N IN2, left reverse PWM |
-| GPIO 10 | L298N ENB, right enable |
-| GPIO 2 | L298N IN3, right drive PWM |
-| GPIO 8 | L298N IN4, right reverse PWM |
+| GPIO 5 | L298N ENA, right enable |
+| GPIO 21 (TX) | L298N IN1, right drive PWM |
+| GPIO 0 | L298N IN2, right reverse PWM |
+| GPIO 10 | L298N ENB, left enable |
+| GPIO 2 | L298N IN3, left drive PWM |
+| GPIO 8 | L298N IN4, left reverse PWM |
 | GPIO 6 | MPU6050 SDA |
 | GPIO 7 | MPU6050 SCL |
 | ESP32 3V3 | MPU6050 supply when the breakout supports 3.3 V |
-| GPIO 3 | Left encoder A |
-| GPIO 20 (RX) | Left encoder B |
-| GPIO 4 | Right encoder A |
-| GPIO 1 | Right encoder B |
+| GPIO 3 | Right encoder A |
+| GPIO 20 (RX) | Right encoder B |
+| GPIO 4 | Left encoder A |
+| GPIO 1 | Left encoder B |
 | Common ground | ESP32 GND, L298N GND, MPU6050 GND, both encoder grounds and supply returns |
 | Switched and fused motor supply | L298N motor supply `VS` or `+12V`; use the motor's rated voltage |
 | Regulated 5 V | L298N logic `VSS`, often the `+5V` terminal with the regulator jumper removed |
-| Left JGB37-520 motor leads | L298N OUT1 and OUT2 |
-| Right JGB37-520 motor leads | L298N OUT3 and OUT4 |
+| Left JGB37-520 motor leads | L298N OUT3 and OUT4 |
+| Right JGB37-520 motor leads | L298N OUT1 and OUT2 |
 | Regulated encoder supply | Encoder VCC on both motors, at the voltage specified for their encoder boards |
 
 With motor power disconnected, move IN1 from GPIO 3 to GPIO 21, IN3 from GPIO 4 to GPIO 2, and IN4 from GPIO 1 to GPIO 8 before connecting the encoders. GPIO 21 carries ROM serial output during reset, so the enable pull-downs are required. Hold GPIO 2 and GPIO 8 high at reset with 10 kΩ pull-ups to 3.3 V. Check that the L298N module's direction inputs allow these pins to idle high, including when you enter the USB bootloader. Use the ESP32's USB port for upload and serial monitoring. [Espressif boot configuration](https://docs.espressif.com/projects/esptool/en/latest/esp32c3/advanced-topics/boot-mode-selection.html) · [ESP32-C3 hardware design checklist](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html)
