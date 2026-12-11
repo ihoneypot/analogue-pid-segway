@@ -15,6 +15,7 @@ private:
         WebService* server;
         uint32_t token;
         unsigned schemaRevision = 0;
+        bool compact = false;
     };
     struct Pending { uint32_t id = 0, client = 0; bool save = false; };
 
@@ -24,7 +25,7 @@ private:
     static void work(void*);
     esp_err_t receive(httpd_req_t*, uint32_t, const char*, size_t);
     void broadcast();
-    bool send(int socket, const char* data, size_t size);
+    bool send(int socket, const char* data, size_t size, int64_t timeoutUs = 500000);
     bool ack(int socket, uint32_t id, bool ok, const char* message);
 
     Application& app_;

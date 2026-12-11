@@ -241,6 +241,12 @@ function buildForm(id, groups, values, available = () => true, preserve = true) 
 }
 
 function applySchema(schema) {
+  if (schema.groups && schema.sources) {
+    const signals = schema.signals.map(([id, label, unit, group, source]) => ({
+      id, label, unit, group: schema.groups[group], source: schema.sources[source]
+    }));
+    schema = {...schema, signals};
+  }
   const modeChanged = config?.settings.controller !== schema.settings.controller;
   if (config && config.bootId !== schema.bootId) {
     plot.clear();
@@ -367,7 +373,7 @@ function reconnect(ws) {
 }
 
 function connect() {
-  const ws = new WebSocket("ws://" + location.host + "/ws");
+  const ws = new WebSocket("ws://" + location.host + "/ws?compact=1");
   socket = ws;
   lastTelemetry = performance.now();
   telemetryDelayed = false;

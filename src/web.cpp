@@ -146,22 +146,75 @@ const char* resetReasonName(esp_reset_reason_t reason) {
     }
 }
 
-bool fullWrite(ssize_t sent, size_t size) {
-    if (sent == static_cast<ssize_t>(size)) return true;
-    if (sent < 0) Serial.printf("WebSocket: socket write failed (errno %d)\n", errno);
-    else Serial.printf("WebSocket: short write (%d of %u bytes)\n",
-                       static_cast<int>(sent), static_cast<unsigned>(size));
+int waitWritable(int socket, int64_t waitUs) {
+    fd_set writable;
+    FD_ZERO(&writable);
+    FD_SET(socket, &writable);
+    timeval timeout{};
+    timeout.tv_sec = waitUs / 1000000;
+    timeout.tv_usec = waitUs % 1000000;
+    return select(socket + 1, nullptr, &writable, nullptr, &timeout);
+}
+
+bool writeFrame(int socket, msghdr& message, int flags, size_t size, int64_t timeoutUs) {
+    size_t written = 0;
+    const int64_t deadline = esp_timer_get_time() + timeoutUs;
+    while (written < size && esp_timer_get_time() < deadline) {
+        const auto sent = ::sendmsg(socket, &message, flags | MSG_DONTWAIT);
+        if (sent > 0) {
+            written += static_cast<size_t>(sent);
+            // Advance past the accepted bytes, including any WebSocket header bytes.
+            size_t remaining = static_cast<size_t>(sent);
+            while (message.msg_iovlen && remaining >= message.msg_iov->iov_len) {
+                remaining -= message.msg_iov->iov_len;
+                ++message.msg_iov;
+                --message.msg_iovlen;
+            }
+            if (message.msg_iovlen) {
+                auto& part = *message.msg_iov;
+                part.iov_base = static_cast<char*>(part.iov_base) + remaining;
+                part.iov_len -= remaining;
+            }
+            continue;
+        }
+        if (sent == 0) {
+            Serial.println("WebSocket: socket closed during write");
+            return false;
+        }
+
+        const int error = errno;
+        if (error == EINTR) continue;
+        if (error != EAGAIN && error != EWOULDBLOCK) {
+            Serial.printf("WebSocket: socket write failed (errno %d)\n", error);
+            return false;
+        }
+        const int64_t waitUs = deadline - esp_timer_get_time();
+        if (waitUs <= 0) break;
+        const int ready = waitWritable(socket, waitUs);
+        if (ready == 0) break;
+        if (ready < 0 && errno != EINTR) {
+            Serial.printf("WebSocket: socket wait failed (errno %d)\n", errno);
+            return false;
+        }
+    }
+    if (written == size) return true;
+    Serial.printf("WebSocket: send timed out after %u of %u bytes\n",
+                  static_cast<unsigned>(written), static_cast<unsigned>(size));
     return false;
 }
 
 int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
     // IDF checks only for a negative result. A short write also invalidates the frame.
-    const auto sent = ::send(socket, data, size, flags);
-    return fullWrite(sent, size) ? sent : HTTPD_SOCK_ERR_FAIL;
+    iovec part{const_cast<char*>(data), size};
+    msghdr message{};
+    message.msg_iov = &part;
+    message.msg_iovlen = 1;
+    return writeFrame(socket, message, flags, size, 500000) ?
+        static_cast<int>(size) : HTTPD_SOCK_ERR_FAIL;
 }
 
-bool sendTextFrame(int socket, const char* data, size_t size) {
-    // Queue the complete unmasked server text frame in one TCP write.
+bool sendTextFrame(int socket, const char* data, size_t size, int64_t timeoutUs) {
+    // Send the unmasked server header and text together whenever the TCP buffer has room.
     uint8_t header[10]{0x81};
     size_t headerSize = 2;
     if (size < 126) {
@@ -179,18 +232,21 @@ bool sendTextFrame(int socket, const char* data, size_t size) {
     msghdr message{};
     message.msg_iov = parts;
     message.msg_iovlen = 2;
-    return fullWrite(::sendmsg(socket, &message, 0), headerSize + size);
+    return writeFrame(socket, message, 0, headerSize + size, timeoutUs);
 }
 
-bool socketBackedUp(int socket) {
-    fd_set writable;
-    FD_ZERO(&writable);
-    FD_SET(socket, &writable);
-    timeval immediate{};
-    return select(socket + 1, nullptr, &writable, nullptr, &immediate) == 0;
+int stringIndex(cJSON* table, const char* value) {
+    int index = 0;
+    cJSON* item;
+    cJSON_ArrayForEach(item, table) {
+        if (std::strcmp(cJSON_GetStringValue(item), value) == 0) return index;
+        ++index;
+    }
+    cJSON_AddItemToArray(table, cJSON_CreateString(value));
+    return index;
 }
 
-JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) {
+JsonText schema(const Status& status, uint32_t bootId, const char* resetReason, bool compact) {
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "config");
     cJSON_AddStringToObject(msg.get(), "version", board::version);
@@ -209,13 +265,10 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) 
     const bool leftScaled = readingWheels && encoders.leftCountsPerRev && encoders.wheelDiameterMm > 0;
     const bool rightScaled = readingWheels && encoders.rightCountsPerRev && encoders.wheelDiameterMm > 0;
     auto* specs = cJSON_AddArrayToObject(msg.get(), "signals");
+    auto* groups = compact ? cJSON_AddArrayToObject(msg.get(), "groups") : nullptr;
+    auto* sources = compact ? cJSON_AddArrayToObject(msg.get(), "sources") : nullptr;
     for (size_t i = 0; i < SignalCount; ++i) {
         const auto& signal = signals[i];
-        auto* entry = cJSON_CreateObject();
-        cJSON_AddStringToObject(entry, "id", signal.key);
-        cJSON_AddStringToObject(entry, "label", signal.label);
-        cJSON_AddStringToObject(entry, "unit", signal.unit);
-        cJSON_AddStringToObject(entry, "group", signal.group);
         auto source = signal.source;
         if (status.settings.controller == ControllerKind::Simulation &&
             (i == Angle || i == Rate || i == MeasuredAngle || i == Left || i == Right)) {
@@ -230,7 +283,20 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason) 
             ((i == WheelSpeed || i == WheelPosition) && !(leftScaled && rightScaled))) {
             source = Source::Unavailable;
         }
-        cJSON_AddStringToObject(entry, "source", sourceName(source));
+        auto* entry = compact ? cJSON_CreateArray() : cJSON_CreateObject();
+        if (compact) {
+            cJSON_AddItemToArray(entry, cJSON_CreateString(signal.key));
+            cJSON_AddItemToArray(entry, cJSON_CreateString(signal.label));
+            cJSON_AddItemToArray(entry, cJSON_CreateString(signal.unit));
+            cJSON_AddItemToArray(entry, cJSON_CreateNumber(stringIndex(groups, signal.group)));
+            cJSON_AddItemToArray(entry, cJSON_CreateNumber(stringIndex(sources, sourceName(source))));
+        } else {
+            cJSON_AddStringToObject(entry, "id", signal.key);
+            cJSON_AddStringToObject(entry, "label", signal.label);
+            cJSON_AddStringToObject(entry, "unit", signal.unit);
+            cJSON_AddStringToObject(entry, "group", signal.group);
+            cJSON_AddStringToObject(entry, "source", sourceName(source));
+        }
         cJSON_AddItemToArray(specs, entry);
     }
     return print(msg.get());
@@ -452,10 +518,7 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
     const int socket = httpd_req_to_sockfd(req);
     if (req->method == HTTP_GET) {
         if (!allowedOrigin(req)) return ESP_FAIL;
-        // Leave time for the larger configuration frame while bounding writes to a slow client.
-        const timeval sendTimeout{0, 500000};
-        if (setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof sendTimeout) != 0 ||
-            httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) return ESP_FAIL;
+        if (httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) return ESP_FAIL;
         const int noDelay = 1;
         if (setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof noDelay) != 0) {
             Serial.printf("WebSocket: could not enable TCP_NODELAY (errno %d)\n", errno);
@@ -467,6 +530,9 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
             delete session;
             return ESP_FAIL;
         }
+        char query[sizeof("compact=1")];
+        session->compact = httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
+            std::strcmp(query, "compact=1") == 0;
         req->sess_ctx = session;
         req->free_ctx = freeSession;
         char hello[80];
@@ -486,8 +552,8 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
     return web.receive(req, session->token, buffer, frame.len);
 }
 
-bool WebService::send(int socket, const char* data, size_t size) {
-    const bool sent = sendTextFrame(socket, data, size);
+bool WebService::send(int socket, const char* data, size_t size, int64_t timeoutUs) {
+    const bool sent = sendTextFrame(socket, data, size, timeoutUs);
     if (!sent) {
         ++sendFailures_;
         shutdown(socket, SHUT_RDWR);
@@ -614,20 +680,22 @@ void WebService::broadcast() {
         dropped_ += slots - 1;
     }
     JsonText sample(nullptr, cJSON_free), config(nullptr, cJSON_free);
+    JsonText compactConfig(nullptr, cJSON_free);
     for (size_t i = 0; i < count; ++i) {
         const int socket = sockets[i];
         if (httpd_ws_get_fd_info(server_, socket) != HTTPD_WS_CLIENT_WEBSOCKET) continue;
         auto* session = static_cast<Session*>(httpd_sess_get_ctx(server_, socket));
         if (!session) continue;
         if (session->schemaRevision != t.revision) {
-            if (!config) config = schema(state, bootId_, resetReason_);
-            if (!config || !send(socket, config.get(), std::strlen(config.get()))) continue;
+            auto& payload = session->compact ? compactConfig : config;
+            if (!payload) payload = schema(state, bootId_, resetReason_, session->compact);
+            if (!payload || !send(socket, payload.get(), std::strlen(payload.get()), 1500000)) continue;
             session->schemaRevision = t.revision;
         }
         if (recipient == session->token && !ack(socket, receipt.id, receipt.ok, receipt.message)) continue;
         if (!slots) continue;
         // Check before writing the header so a skipped sample never leaves a partial frame.
-        if (socketBackedUp(socket)) {
+        if (waitWritable(socket, 0) == 0) {
             ++busySkips_;
             continue;
         }
