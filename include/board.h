@@ -1,7 +1,7 @@
 #pragma once
 
 namespace board {
-    constexpr char version[] = "0.1.15";
+    constexpr char version[] = "0.1.16";
     constexpr char dashboardVersion[] = "9\n";
     #ifndef SEGWAY_AP_SSID
     #define SEGWAY_AP_SSID "Segway-ESP32"
@@ -21,7 +21,8 @@ namespace board {
 #if defined(ARDUINO_ESP32_DEV)
     constexpr int controlCore = 1;
     constexpr int sda = 21, scl = 22;
-    constexpr L298NPins l298nLeft{25, 26, 27}, l298nRight{23, 18, 19};
+    // GPIO 25 and 26 are reserved for the DevKit's built-in DAC outputs.
+    constexpr L298NPins l298nLeft{4, 32, 27}, l298nRight{23, 18, 19};
     constexpr EncoderPins leftEncoder{13, 14}, rightEncoder{16, 17};
 #else
     constexpr int controlCore = 0;
@@ -40,7 +41,7 @@ namespace board {
         float currentZeroV = 0;
     };
 #if defined(ARDUINO_ESP32_DEV)
-    constexpr MotorPins left{25, 26, 27}, right{23, 18, 19};
+    constexpr MotorPins left{4, 32, 27}, right{23, 18, 19};
 #else
     constexpr MotorPins left{3, 0, 5}, right{4, 1, 10};
 #endif

@@ -6,8 +6,8 @@ Connect the physical left motor to **OUT3 and OUT4** and the physical right moto
 
 | Signal | DOIT ESP32 DevKit V1 | LOLIN C3 Mini |
 | --- | --- | --- |
-| L298N ENB, left enable | GPIO 25 | GPIO 10 |
-| L298N IN3, left drive PWM | GPIO 26 | GPIO 2 |
+| L298N ENB, left enable | GPIO 4 | GPIO 10 |
+| L298N IN3, left drive PWM | GPIO 32 | GPIO 2 |
 | L298N IN4, left reverse PWM | GPIO 27 | GPIO 8 |
 | L298N ENA, right enable | GPIO 23 | GPIO 5 |
 | L298N IN1, right drive PWM | GPIO 18 | GPIO 21 (TX) |
@@ -20,6 +20,8 @@ Connect the physical left motor to **OUT3 and OUT4** and the physical right moto
 | MPU6050 SCL | GPIO 22 | GPIO 7 |
 
 The DevKit column assumes the ESP32-WROOM-32 version with GPIO 16 and GPIO 17 exposed. Keep the motor supply disconnected while rewiring and flashing. Use the onboard USB-to-UART port. [ESP32-WROOM-32 datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32_datasheet_en.pdf)
+
+Starting with firmware 0.1.16, move the DevKit's ENB wire and its 10 kΩ pull-down from GPIO 25 to GPIO 4, and move IN3 from GPIO 26 to GPIO 32. Flash the matching firmware before applying motor power.
 
 | Supply | Connection |
 | --- | --- |
@@ -41,6 +43,16 @@ Set MPU6050 AD0 low for I²C address `0x68`. Verify SDA and SCL idle at 3.3 V. A
 
 PWM defaults to 4 kHz on one direction input per motor. While driving, the enable stays high and the other direction input stays low. Between pulses both inputs are low, which brakes the motor and lets winding current recirculate. Both enables go low on disarm, emergency stop or tilt shutdown. Set each minimum duty to the measured duty that starts that motor on the bench. With a minimum configured, tiny commands leave the motor coasting. Above that range, the driver blends from the starting duty back to the normal duty curve. [Calibration and bench checks](bringup.md)
 
+## DevKit pins for the analogue PID
+
+| Purpose | DevKit V1 GPIO |
+| --- | --- |
+| Built-in DAC outputs | GPIO 25 and GPIO 26 |
+| Suggested ADC1 input for the PID output | GPIO 34 |
+| Other available ADC1 inputs | GPIO 33, GPIO 35, GPIO 36 (VP), and GPIO 39 (VN) |
+
+Use ADC1 for measurements while Wi-Fi is active. Scale and bias the PID circuit's output to fit the calibrated ADC range before connecting it. [ESP32 DAC reference](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32/api-reference/peripherals/dac.html) · [ESP32 GPIO reference](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32/api-reference/peripherals/gpio.html)
+
 ## Legacy Arduino Motor Shield Rev3
 
-The separate L298P shield backend uses Arduino shield signals for PWM, direction and brake. Its DevKit V1 pins are GPIO 25/26/27 for left and GPIO 23/18/19 for right. Its C3 pins are GPIO 3/0/5 for left and GPIO 4/1/10 for right. The shield pairs are D3/D12/D9 and D11/D13/D8. Power the shield logic at 5 V and use non-inverting 5 V TTL-input buffers such as SN74AHCT125. Give the buffer inputs pull-downs and tie unused inputs to defined levels. Verify the shield's Vin Connect link before applying separate motor power. Optional sense outputs A0/A1 require scaled ADC1 inputs and calibration through the legacy pin map in `board.h`. [Arduino shield specifications](https://store.arduino.cc/products/arduino-motor-shield-rev3) · [Arduino shield schematic](https://docs.arduino.cc/resources/schematics/A000079-schematics.pdf) · [AHCT125 datasheet](https://www.ti.com/lit/ds/symlink/sn74ahct125.pdf)
+The separate L298P shield backend uses Arduino shield signals for PWM, direction and brake. Its DevKit V1 pins are GPIO 4/32/27 for left and GPIO 23/18/19 for right. Its C3 pins are GPIO 3/0/5 for left and GPIO 4/1/10 for right. The shield pairs are D3/D12/D9 and D11/D13/D8. Power the shield logic at 5 V and use non-inverting 5 V TTL-input buffers such as SN74AHCT125. Give the buffer inputs pull-downs and tie unused inputs to defined levels. Verify the shield's Vin Connect link before applying separate motor power. Optional sense outputs A0/A1 require scaled ADC1 inputs and calibration through the legacy pin map in `board.h`. [Arduino shield specifications](https://store.arduino.cc/products/arduino-motor-shield-rev3) · [Arduino shield schematic](https://docs.arduino.cc/resources/schematics/A000079-schematics.pdf) · [AHCT125 datasheet](https://www.ti.com/lit/ds/symlink/sn74ahct125.pdf)
