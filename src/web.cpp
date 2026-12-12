@@ -579,8 +579,16 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
     auto& web = *static_cast<WebService*>(req->user_ctx);
     const int socket = httpd_req_to_sockfd(req);
     if (req->method == HTTP_GET) {
-        if (!allowedOrigin(req)) return ESP_FAIL;
-        if (httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) return ESP_FAIL;
+        // httpd sends "101 Switching Protocols" before it calls this handler.
+        Serial.printf("WebSocket: fd=%d upgraded\n", socket);
+        if (!allowedOrigin(req)) {
+            Serial.printf("WebSocket: fd=%d rejected (origin)\n", socket);
+            return ESP_FAIL;
+        }
+        if (httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) {
+            Serial.printf("WebSocket: fd=%d rejected (send override)\n", socket);
+            return ESP_FAIL;
+        }
         const int noDelay = 1;
         if (setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof noDelay) != 0) {
             Serial.printf("WebSocket: could not enable TCP_NODELAY (errno %d)\n", errno);
@@ -589,6 +597,8 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
         if (!token) token = ++web.clientSequence_;
         auto* session = new (std::nothrow) Session{&web, token};
         if (!session || !web.app_.connect(token)) {
+            Serial.printf("WebSocket: fd=%d rejected (%s)\n", socket,
+                          session ? "all client slots in use" : "out of memory");
             delete session;
             return ESP_FAIL;
         }
