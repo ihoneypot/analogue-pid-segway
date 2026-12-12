@@ -241,6 +241,7 @@ function buildForm(id, groups, values, available = () => true, preserve = true) 
 }
 
 function applySchema(schema) {
+  if (config && config.bootId === schema.bootId && config.revision === schema.revision) return;
   if (schema.groups && schema.sources) {
     const signals = schema.signals.map(([id, label, unit, group, source]) => ({
       id, label, unit, group: schema.groups[group], source: schema.sources[source]
@@ -373,7 +374,7 @@ function reconnect(ws) {
 }
 
 function connect() {
-  const ws = new WebSocket("ws://" + location.host + "/ws?compact=1");
+  const ws = new WebSocket("ws://" + location.host + "/ws?compact=1&paced=1");
   socket = ws;
   lastTelemetry = performance.now();
   telemetryDelayed = false;
@@ -390,7 +391,10 @@ function connect() {
       client = frame.client;
       online(true);
     } else if (frame.type === "config") applySchema(frame);
-    else if (frame.type === "telemetry" && connected && frame.rev === config?.revision) displayFrame(frame);
+    else if (frame.type === "telemetry" && connected && frame.rev === config?.revision) {
+      displayFrame(frame);
+      send({type: "telemetryAck", seq: frame.seq});
+    }
     else if (frame.type === "ack") {
       if (frame.id === requestId) {
         if (frame.ok && requestForm) {

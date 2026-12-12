@@ -156,7 +156,10 @@ int waitWritable(int socket, int64_t waitUs) {
     return select(socket + 1, nullptr, &writable, nullptr, &timeout);
 }
 
-bool writeFrame(int socket, msghdr& message, int flags, size_t size, int64_t timeoutUs) {
+enum class FrameWrite { Sent, Skipped, Failed };
+
+FrameWrite writeFrame(int socket, msghdr& message, int flags, size_t size, int64_t timeoutUs,
+                      bool skipIfBusy = false) {
     size_t written = 0;
     const int64_t deadline = esp_timer_get_time() + timeoutUs;
     while (written < size && esp_timer_get_time() < deadline) {
@@ -179,28 +182,30 @@ bool writeFrame(int socket, msghdr& message, int flags, size_t size, int64_t tim
         }
         if (sent == 0) {
             Serial.println("WebSocket: socket closed during write");
-            return false;
+            return FrameWrite::Failed;
         }
 
         const int error = errno;
         if (error == EINTR) continue;
         if (error != EAGAIN && error != EWOULDBLOCK) {
             Serial.printf("WebSocket: socket write failed (errno %d)\n", error);
-            return false;
+            return FrameWrite::Failed;
         }
+        if (skipIfBusy && written == 0) return FrameWrite::Skipped;
         const int64_t waitUs = deadline - esp_timer_get_time();
         if (waitUs <= 0) break;
         const int ready = waitWritable(socket, waitUs);
         if (ready == 0) break;
         if (ready < 0 && errno != EINTR) {
             Serial.printf("WebSocket: socket wait failed (errno %d)\n", errno);
-            return false;
+            return FrameWrite::Failed;
         }
     }
-    if (written == size) return true;
+    if (written == size) return FrameWrite::Sent;
+    if (skipIfBusy && written == 0) return FrameWrite::Skipped;
     Serial.printf("WebSocket: send timed out after %u of %u bytes\n",
                   static_cast<unsigned>(written), static_cast<unsigned>(size));
-    return false;
+    return FrameWrite::Failed;
 }
 
 int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
@@ -209,11 +214,11 @@ int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size
     msghdr message{};
     message.msg_iov = &part;
     message.msg_iovlen = 1;
-    return writeFrame(socket, message, flags, size, 500000) ?
+    return writeFrame(socket, message, flags, size, 500000) == FrameWrite::Sent ?
         static_cast<int>(size) : HTTPD_SOCK_ERR_FAIL;
 }
 
-bool sendTextFrame(int socket, const char* data, size_t size, int64_t timeoutUs) {
+FrameWrite sendTextFrame(int socket, const char* data, size_t size, int64_t timeoutUs, bool skipIfBusy) {
     // Send the unmasked server header and text together whenever the TCP buffer has room.
     uint8_t header[10]{0x81};
     size_t headerSize = 2;
@@ -232,7 +237,7 @@ bool sendTextFrame(int socket, const char* data, size_t size, int64_t timeoutUs)
     msghdr message{};
     message.msg_iov = parts;
     message.msg_iovlen = 2;
-    return writeFrame(socket, message, 0, headerSize + size, timeoutUs);
+    return writeFrame(socket, message, 0, headerSize + size, timeoutUs, skipIfBusy);
 }
 
 int stringIndex(cJSON* table, const char* value) {
@@ -530,9 +535,13 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
             delete session;
             return ESP_FAIL;
         }
-        char query[sizeof("compact=1")];
-        session->compact = httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK &&
-            std::strcmp(query, "compact=1") == 0;
+        char query[64], value[2];
+        if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK) {
+            session->compact = httpd_query_key_value(query, "compact", value, sizeof value) == ESP_OK &&
+                std::strcmp(value, "1") == 0;
+            session->paced = httpd_query_key_value(query, "paced", value, sizeof value) == ESP_OK &&
+                std::strcmp(value, "1") == 0;
+        }
         req->sess_ctx = session;
         req->free_ctx = freeSession;
         char hello[80];
@@ -549,17 +558,18 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
     frame.payload = reinterpret_cast<uint8_t*>(buffer);
     if (httpd_ws_recv_frame(req, &frame, sizeof buffer - 1) != ESP_OK) return ESP_FAIL;
     buffer[frame.len] = '\0';
-    return web.receive(req, session->token, buffer, frame.len);
+    return web.receive(req, *session, buffer, frame.len);
 }
 
-bool WebService::send(int socket, const char* data, size_t size, int64_t timeoutUs) {
-    const bool sent = sendTextFrame(socket, data, size, timeoutUs);
-    if (!sent) {
+bool WebService::send(int socket, const char* data, size_t size, int64_t timeoutUs, bool skipIfBusy) {
+    const auto result = sendTextFrame(socket, data, size, timeoutUs, skipIfBusy);
+    if (result == FrameWrite::Skipped) ++busySkips_;
+    if (result == FrameWrite::Failed) {
         ++sendFailures_;
         shutdown(socket, SHUT_RDWR);
         httpd_sess_trigger_close(server_, socket);
     }
-    return sent;
+    return result == FrameWrite::Sent;
 }
 
 bool WebService::ack(int socket, uint32_t id, bool ok, const char* message) {
@@ -572,11 +582,20 @@ bool WebService::ack(int socket, uint32_t id, bool ok, const char* message) {
     return payload && send(socket, payload.get(), std::strlen(payload.get()));
 }
 
-esp_err_t WebService::receive(httpd_req_t* req, uint32_t client, const char* data, size_t len) {
+esp_err_t WebService::receive(httpd_req_t* req, Session& session, const char* data, size_t len) {
     const Json msg(cJSON_ParseWithLengthOpts(data, len + 1, nullptr, true), cJSON_Delete);
     const auto* command = cJSON_GetStringValue(field(msg.get(), "type"));
     if (!command) return ESP_FAIL;
     const auto is = [&](const char* value) { return std::strcmp(command, value) == 0; };
+    if (is("telemetryAck")) {
+        const auto* seq = field(msg.get(), "seq");
+        if (session.awaitingTelemetry && cJSON_IsNumber(seq) &&
+            cJSON_GetNumberValue(seq) == session.telemetrySequence) {
+            session.awaitingTelemetry = false;
+        }
+        return ESP_OK;
+    }
+    const uint32_t client = session.token;
     const int socket = httpd_req_to_sockfd(req);
     const double rawId = cJSON_GetNumberValue(field(msg.get(), "id"));
     const uint32_t id = rawId >= 1 && rawId <= UINT32_MAX && rawId == std::floor(rawId) ?
@@ -695,7 +714,7 @@ void WebService::broadcast() {
         if (recipient == session->token && !ack(socket, receipt.id, receipt.ok, receipt.message)) continue;
         if (!slots) continue;
         // Check before writing the header so a skipped sample never leaves a partial frame.
-        if (waitWritable(socket, 0) == 0) {
+        if (session->awaitingTelemetry || waitWritable(socket, 0) == 0) {
             ++busySkips_;
             continue;
         }
@@ -705,7 +724,12 @@ void WebService::broadcast() {
             sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_, busySkips_,
                                weakestStationRssi_.load());
         }
-        if (sample) send(socket, sample.get(), std::strlen(sample.get()));
+        // A telemetry frame that has started must finish or the WebSocket framing is lost.
+        // Keep this wait short so the HTTP task can service commands and other clients.
+        if (sample && send(socket, sample.get(), std::strlen(sample.get()), 25000, true) && session->paced) {
+            session->telemetrySequence = sequence_;
+            session->awaitingTelemetry = true;
+        }
     }
     if (slots && !sample) lastBroadcast_ = 0;
 }

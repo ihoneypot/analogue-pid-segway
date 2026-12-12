@@ -15,7 +15,10 @@ private:
         WebService* server;
         uint32_t token;
         unsigned schemaRevision = 0;
+        uint32_t telemetrySequence = 0;
         bool compact = false;
+        bool paced = false;
+        bool awaitingTelemetry = false;
     };
     struct Pending { uint32_t id = 0, client = 0; bool save = false; };
 
@@ -23,9 +26,10 @@ private:
     static esp_err_t websocket(httpd_req_t*);
     static void freeSession(void*);
     static void work(void*);
-    esp_err_t receive(httpd_req_t*, uint32_t, const char*, size_t);
+    esp_err_t receive(httpd_req_t*, Session&, const char*, size_t);
     void broadcast();
-    bool send(int socket, const char* data, size_t size, int64_t timeoutUs = 500000);
+    bool send(int socket, const char* data, size_t size, int64_t timeoutUs = 500000,
+              bool skipIfBusy = false);
     bool ack(int socket, uint32_t id, bool ok, const char* message);
 
     Application& app_;
