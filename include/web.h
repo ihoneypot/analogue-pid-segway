@@ -19,6 +19,7 @@ private:
         bool compact = false;
         bool paced = false;
         bool awaitingTelemetry = false;
+        uint64_t telemetrySentUs = 0;
     };
     struct Pending { uint32_t id = 0, client = 0; bool save = false; };
 

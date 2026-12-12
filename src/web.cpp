@@ -147,6 +147,9 @@ const char* resetReasonName(esp_reset_reason_t reason) {
     }
 }
 
+// A paced client that loses or ignores one acknowledgement must not stop its telemetry.
+constexpr uint64_t telemetryAckTimeoutUs = 500000;
+
 int waitWritable(int socket, int64_t waitUs) {
     fd_set writable;
     FD_ZERO(&writable);
@@ -767,6 +770,9 @@ void WebService::broadcast() {
         }
         if (recipient == session->token && !ack(socket, receipt.id, receipt.ok, receipt.message)) continue;
         if (!slots) continue;
+        if (session->awaitingTelemetry && now - session->telemetrySentUs >= telemetryAckTimeoutUs) {
+            session->awaitingTelemetry = false;
+        }
         // Check before writing the header so a skipped sample never leaves a partial frame.
         if (session->awaitingTelemetry || waitWritable(socket, 0) == 0) {
             ++busySkips_;
@@ -782,6 +788,7 @@ void WebService::broadcast() {
         // Keep this wait short so the HTTP task can service commands and other clients.
         if (sample && send(socket, sample.get(), std::strlen(sample.get()), 25000, true) && session->paced) {
             session->telemetrySequence = sequence_;
+            session->telemetrySentUs = now;
             session->awaitingTelemetry = true;
         }
     }
