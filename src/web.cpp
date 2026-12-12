@@ -511,6 +511,7 @@ esp_err_t WebService::serve(httpd_req_t* req) {
     constexpr Asset assets[]{
         {"/index.html", "text/html; charset=utf-8"},
         {"/style.css", "text/css; charset=utf-8"},
+        {"/dashboard.js", "text/javascript; charset=utf-8"},
         {"/app.js", "text/javascript; charset=utf-8"},
         {"/scope.js", "text/javascript; charset=utf-8"}
     };
