@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <string_view>
 #include <type_traits>
 
@@ -216,6 +217,35 @@ int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size
     message.msg_iovlen = 1;
     return writeFrame(socket, message, flags, size, 500000) == FrameWrite::Sent ?
         static_cast<int>(size) : HTTPD_SOCK_ERR_FAIL;
+}
+
+int sendHttpBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
+    const auto sent = ::send(socket, data, size, flags);
+    if (sent > 0) return static_cast<int>(sent);
+    if (sent == 0) return HTTPD_SOCK_ERR_FAIL;
+    const int error = errno;
+    Serial.printf("HTTP: socket write failed (errno %d, requested %u bytes)\n",
+                  error, static_cast<unsigned>(size));
+    if (error == EAGAIN || error == EWOULDBLOCK || error == EINTR || error == ETIMEDOUT) {
+        return HTTPD_SOCK_ERR_TIMEOUT;
+    }
+    return HTTPD_SOCK_ERR_FAIL;
+}
+
+bool acceptsGzip(httpd_req_t* req) {
+    char header[128];
+    if (httpd_req_get_hdr_value_str(req, "Accept-Encoding", header, sizeof header) != ESP_OK) return false;
+    std::string_view encodings(header);
+    while (!encodings.empty()) {
+        const auto comma = encodings.find(',');
+        const auto token = encodings.substr(0, comma);
+        const auto first = token.find_first_not_of(" \t");
+        if (first != std::string_view::npos &&
+            token.substr(first, token.find_last_not_of(" \t") + 1 - first) == "gzip") return true;
+        if (comma == std::string_view::npos) break;
+        encodings.remove_prefix(comma + 1);
+    }
+    return false;
 }
 
 FrameWrite sendTextFrame(int socket, const char* data, size_t size, int64_t timeoutUs, bool skipIfBusy) {
@@ -450,7 +480,8 @@ bool WebService::begin() {
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.stack_size = 8192;
     config.max_open_sockets = 6;
-    config.recv_wait_timeout = config.send_wait_timeout = 1;
+    config.recv_wait_timeout = 1;
+    config.send_wait_timeout = 3;
     const esp_err_t error = httpd_start(&server_, &config);
     if (error != ESP_OK) {
         Serial.printf("HTTP: startup failed (%s)\n", esp_err_to_name(error));
@@ -494,20 +525,42 @@ esp_err_t WebService::serve(httpd_req_t* req) {
             httpd_resp_set_status(req, "503 Service Unavailable");
             return httpd_resp_sendstr(req, "Dashboard missing or outdated. Upload the matching LittleFS image, then reload this page.");
         }
-        auto file = LittleFS.open(asset.path);
+        fs::File file;
+        if (acceptsGzip(req)) {
+            char compressedPath[32];
+            snprintf(compressedPath, sizeof compressedPath, "%s.gz", asset.path);
+            file = LittleFS.open(compressedPath);
+        }
+        const bool compressed = static_cast<bool>(file);
+        if (!file) file = LittleFS.open(asset.path);
         if (!file) {
             httpd_resp_set_status(req, "503 Service Unavailable");
             return httpd_resp_sendstr(req, "Web files missing. Run pio run -t uploadfs.");
         }
         httpd_resp_set_type(req, asset.type);
+        httpd_resp_set_hdr(req, "Vary", "Accept-Encoding");
+        httpd_resp_set_hdr(req, "Connection", "close");
         httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
         httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://192.168.4.1; style-src 'self' 'unsafe-inline'");
-        char buffer[1024];
-        size_t count;
-        while ((count = file.readBytes(buffer, sizeof buffer)) > 0) {
-            if (httpd_resp_send_chunk(req, buffer, count) != ESP_OK) return ESP_FAIL;
+        const size_t size = file.size();
+        std::unique_ptr<char[]> content(new (std::nothrow) char[size]);
+        if (!content || file.readBytes(content.get(), size) != size) {
+            Serial.printf("HTTP: could not read %s (%u bytes)\n", asset.path, static_cast<unsigned>(size));
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            httpd_resp_set_type(req, "text/plain; charset=utf-8");
+            return httpd_resp_sendstr(req, "Could not read the dashboard file.");
         }
-        return httpd_resp_send_chunk(req, nullptr, 0);
+        if (compressed) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+        const int socket = httpd_req_to_sockfd(req);
+        if (httpd_sess_set_send_override(req->handle, socket, sendHttpBytes) != ESP_OK) return ESP_FAIL;
+        const esp_err_t sent = httpd_resp_send(req, content.get(), size);
+        if (sent != ESP_OK) {
+            Serial.printf("HTTP: send failed for %s (result 0x%x, body %u bytes)\n",
+                          asset.path, static_cast<unsigned>(sent), static_cast<unsigned>(size));
+            return ESP_FAIL;
+        }
+        httpd_sess_trigger_close(req->handle, socket);
+        return ESP_OK;
     }
     return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
 }
