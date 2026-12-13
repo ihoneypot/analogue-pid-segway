@@ -107,7 +107,6 @@ const char* faultName(Fault fault) {
         case Fault::EmergencyStop: return "Emergency stop";
         case Fault::Imu: return "IMU unavailable or invalid";
         case Fault::Fall: return "Tilt limit exceeded";
-        case Fault::SideFall: return "Sideways tilt limit exceeded";
         case Fault::Recovery: return "Maximum balancing correction without pitch recovery";
         case Fault::PID: return "PID fault";
         case Fault::Motor: return "Motor driver fault";

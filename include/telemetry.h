@@ -105,7 +105,7 @@ constexpr SignalInfo signals[]{
 };
 #undef SEGWAY_SIGNALS
 
-enum class Fault : uint8_t { None, EmergencyStop, Imu, Fall, PID, Motor, Timing, Battery, SideFall, Recovery };
+enum class Fault : uint8_t { None, EmergencyStop, Imu, Fall, PID, Motor, Timing, Battery, Recovery };
 enum class OperatingState : uint8_t {
     Initialising, Calibrating, WaitingUpright, Balancing, Driving, Fallen, Fault, EmergencyStop
 };

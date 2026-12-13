@@ -251,7 +251,7 @@ void autonomousBalance() {
     correction = balance.drive(motor, motion, forward, {0, .75f, false, true, false});
     assert(correction.balance == .6f && correction.steering == 0);
     assert(motor.sample.command[0] == .6f && motor.sample.command[1] == .6f);
-    for (const auto fault : {Fault::Fall, Fault::SideFall, Fault::Imu, Fault::EmergencyStop}) {
+    for (const auto fault : {Fault::Fall, Fault::Imu, Fault::EmergencyStop}) {
         mode.fault(fault);
         assert(!mode.armed() && mode.latchedFault() == fault);
         assert(!mode.activationReady(9000000, true, 500) && !mode.arm() && !mode.enableDriving());
@@ -318,8 +318,14 @@ int main() {
     assert(!safety.canDrive(limits, atRecoveryAngle));
     assert(safety.check(limits, atRecoveryAngle, true, true, true, false, NAN) == Fault::None);
     assert(safety.check(limits, {0, 12, 0, 0, true}, true, true, true, false, NAN) == Fault::Fall);
-    assert(safety.check(limits, {0, 0, 0, 0, true}, true, true, true, false, NAN, -12) == Fault::SideFall);
-    assert(SafetySupervisor::canRearm(Fault::Fall) && SafetySupervisor::canRearm(Fault::SideFall));
+    assert(safety.check(limits, {0, -12, 0, 0, true}, true, true, true, false, NAN) == Fault::Fall);
+    SensorFusion fusion;
+    const auto rolled = fusion.update({{0, .5f, .8660254f}, {}, true}, {}, .005f, true);
+    assert(rolled.valid && rolled.sideways > limits.fallAngle);
+    const PIDInput levelPitch{0, rolled.angle, rolled.rate, 0, true};
+    assert(safety.armPoseIssue(limits, levelPitch, 0, false, rolled.accel, rolled.sideways));
+    assert(safety.check(limits, levelPitch, true, true, true, false, NAN) == Fault::None);
+    assert(SafetySupervisor::canRearm(Fault::Fall));
     assert(!SafetySupervisor::canRearm(Fault::Imu) && !SafetySupervisor::canRearm(Fault::Motor));
     assert(safety.check(limits, {0, 30, 0, 0, true}, true, false, true, false, NAN) == Fault::Motor);
 

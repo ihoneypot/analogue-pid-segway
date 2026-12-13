@@ -39,9 +39,9 @@ private:
 class SafetySupervisor {
 public:
     Fault check(const SafetyConfig&, const PIDInput&, bool pidHealthy, bool motorHealthy,
-                bool timingOk, bool batteryAvailable, float volts, float sideways = NAN) const;
+                bool timingOk, bool batteryAvailable, float volts) const;
     static bool canRearm(Fault active) {
-        return active == Fault::None || active == Fault::Fall || active == Fault::SideFall;
+        return active == Fault::None || active == Fault::Fall;
     }
     const char* armPoseIssue(const SafetyConfig&, const PIDInput&, float neutral,
                             bool simulated, float gravityPitch, float sideways) const;

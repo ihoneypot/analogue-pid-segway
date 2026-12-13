@@ -469,8 +469,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     const bool timingOk = (watchdogReady_ || simulated()) &&
         dtUs <= periodUs_ * settings_.safety.watchdogPeriods;
     const Fault active = safety_.check(settings_.safety, in, pid_->healthy(), motor_->healthy(),
-                                      timingOk, !simulated() && batterySenseAvailable(), battery_,
-                                      inclination.sideways);
+                                      timingOk, !simulated() && batterySenseAvailable(), battery_);
     if (mode_.armed() && active != Fault::None) fault(active);
     if (!mode_.armed() && !simulated() && mode_.latchedFault() == Fault::None) {
         if (!watchdogReady_) fault(Fault::Timing);

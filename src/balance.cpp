@@ -17,8 +17,7 @@ void BalanceMode::calibrating() {
 void BalanceMode::waiting() {
     switch (latched_) {
         case Fault::None: state_ = OperatingState::WaitingUpright; break;
-        case Fault::Fall:
-        case Fault::SideFall: state_ = OperatingState::Fallen; break;
+        case Fault::Fall: state_ = OperatingState::Fallen; break;
         case Fault::EmergencyStop: state_ = OperatingState::EmergencyStop; break;
         default: state_ = OperatingState::Fault; break;
     }
@@ -68,8 +67,7 @@ void BalanceMode::fault(Fault reason) {
 }
 
 Fault SafetySupervisor::check(const SafetyConfig& s, const PIDInput& in, bool pidHealthy,
-                              bool motorHealthy, bool timingOk, bool batteryAvailable, float volts,
-                              float sideways) const {
+                              bool motorHealthy, bool timingOk, bool batteryAvailable, float volts) const {
     if (!timingOk) return Fault::Timing;
     if (!in.valid) return Fault::Imu;
     if (!pidHealthy) return Fault::PID;
@@ -78,7 +76,6 @@ Fault SafetySupervisor::check(const SafetyConfig& s, const PIDInput& in, bool pi
         return Fault::Battery;
     }
     if (std::abs(in.angle) >= s.fallAngle) return Fault::Fall;
-    if (std::isfinite(sideways) && std::abs(sideways) >= s.fallAngle) return Fault::SideFall;
     return Fault::None;
 }
 

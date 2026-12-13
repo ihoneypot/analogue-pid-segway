@@ -37,7 +37,9 @@ To check the browser with no motor power, select **System → Simulation**, appl
 
 ## Wheel feedback
 
-Firmware 0.1.31 uses LittleFS dashboard 21. **System → Motor driver** now exposes the L298N motor compensation ramp (15 ms) and a digital PID boost for worsening tilt (up to 15% of the proportional term by default). Both settings take effect on upgrade. Set them to 60 ms and 0% to reproduce the 0.1.30 response.
+Firmware 0.1.32 keeps LittleFS dashboard 21. The fall cutoff applies to forward/backward tilt only. The controller still checks sideways inclination before arming and displays it while running.
+
+**System → Motor driver** exposes the L298N motor compensation ramp (15 ms) and a digital PID boost for worsening tilt (up to 15% of the proportional term by default). Both settings were introduced in 0.1.31. Set them to 60 ms and 0% to reproduce the 0.1.30 response.
 
 The complementary filter reduces accelerometer influence during motion. Existing encoder settings continue to provide measurements. Speed regulation and stationary position hold are separate opt-in controls in **System**. Follow the [commissioning sequence](docs/bringup.md#commissioning-the-balance-changes) to enable them in order.
 
