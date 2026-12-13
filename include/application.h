@@ -1,7 +1,9 @@
 #pragma once
 #include "balance.h"
 #include "controllers.h"
+#include "encoders.h"
 #include "hardware.h"
+#include <driver/gptimer.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -40,10 +42,13 @@ public:
     bool submit(const Request&);
     Status status();
     void finishSave();
+    // Unused stack of the control task in bytes, or 0 before the task starts.
+    uint32_t stackHeadroom() const;
 
 private:
-    static void tick(void*);
+    static bool tick(gptimer_handle_t, const gptimer_alarm_event_data_t*, void*);
     static void task(void*);
+    bool startTimer();
     void run();
     void frame(uint64_t now, float dt, uint64_t dtUs);
     void publish();
@@ -68,13 +73,14 @@ private:
     const bool analogueInstalled_;
     SensorFusion fusion_;
     ImuCalibration calibration_;
+    WheelEncoders encoders_;
     SimulationInput simulation_;
     BalanceController balance_;
     BalanceMode mode_;
     SafetySupervisor safety_;
     RecoveryWatchdog recovery_;
     TaskHandle_t task_ = nullptr;
-    esp_timer_handle_t timer_ = nullptr;
+    gptimer_handle_t timer_ = nullptr;
     Settings settings_{};
     Telemetry sample_;
     Receipt receipt_;

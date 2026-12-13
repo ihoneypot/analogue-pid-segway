@@ -1,0 +1,3 @@
+# The firmware compares data/dashboard-version.txt byte for byte.
+# Keep LF line endings in the dashboard files on every operating system.
+data/** text eol=lf

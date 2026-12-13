@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#151c24">
   <title>Segway Controller</title>
-  <link rel="stylesheet" href="/style.css">
-  <script defer src="/scope.js"></script>
-  <script defer src="/app.js"></script>
+  <link rel="stylesheet" href="/style.css?v=16">
+  <script defer src="/scope.js?v=16"></script>
+  <script defer src="/dashboard.js?v=16"></script>
+  <script defer src="/app.js?v=16"></script>
 </head>
 <body>
   <header class="top">
@@ -21,7 +22,7 @@
       <button data-view="scope">Oscilloscope</button>
       <button data-view="system">System</button>
     </nav>
-    <div class="notice" aria-live="polite"><span id="fault"></span><span id="message"></span><span id="calibration-status"></span></div>
+    <div class="notice" aria-live="polite"><span id="fault"></span><span id="message"></span><span id="calibration-status"></span><span id="restart-status"></span></div>
 
     <section id="drive" class="view">
       <div class="drive-layout">
@@ -61,6 +62,10 @@
             <div><dt>Right motor</dt><dd data-reading="Right">—</dd></div>
             <div><dt>Left PWM duty</dt><dd data-reading="LeftPwm" data-scale="100" data-decimals="1" data-unit="%">—</dd></div>
             <div><dt>Right PWM duty</dt><dd data-reading="RightPwm" data-scale="100" data-decimals="1" data-unit="%">—</dd></div>
+            <div data-wheel-reading hidden><dt>Left encoder count</dt><dd data-reading="LeftEncoderCount" data-decimals="0">—</dd></div>
+            <div data-wheel-reading hidden><dt>Right encoder count</dt><dd data-reading="RightEncoderCount" data-decimals="0">—</dd></div>
+            <div data-wheel-reading hidden><dt>Left wheel speed</dt><dd data-reading="LeftWheelSpeed" data-unit="m/s">—</dd></div>
+            <div data-wheel-reading hidden><dt>Right wheel speed</dt><dd data-reading="RightWheelSpeed" data-unit="m/s">—</dd></div>
             <div><dt>PID controller</dt><dd id="active-controller">—</dd></div>
             <div><dt>Motor driver</dt><dd id="active-motor">—</dd></div>
             <div id="battery-reading" hidden><dt>Battery</dt><dd data-reading="Battery" data-unit="V">—</dd></div>
@@ -155,12 +160,23 @@
       <article class="card">
         <h2>Diagnostics</h2>
         <dl class="readings">
+          <div><dt>ESP32 reset reason</dt><dd id="reset-reason">—</dd></div>
           <div><dt>Control execution</dt><dd data-reading="LoopUs" data-unit="µs" data-decimals="0">—</dd></div>
           <div><dt>Control timing error</dt><dd data-reading="Jitter" data-unit="µs" data-decimals="0">—</dd></div>
           <div><dt>Missed deadlines</dt><dd data-reading="Deadlines" data-decimals="0">—</dd></div>
           <div><dt>IMU transfer</dt><dd data-reading="ImuUs" data-unit="µs" data-decimals="0">—</dd></div>
           <div><dt>Telemetry frequency</dt><dd data-reading="TelemetryHz" data-unit="Hz">—</dd></div>
           <div><dt>Dropped telemetry slots</dt><dd data-reading="Dropped" data-decimals="0">—</dd></div>
+          <div><dt>Wi-Fi station disconnects</dt><dd data-reading="WifiDisconnects" data-decimals="0">—</dd></div>
+          <div><dt>Last Wi-Fi disconnect reason</dt><dd data-reading="WifiDisconnectReason" data-decimals="0">—</dd></div>
+          <div><dt>WebSocket send failures</dt><dd data-reading="WebSocketSendFailures" data-decimals="0">—</dd></div>
+          <div><dt>Samples skipped for busy sockets</dt><dd data-reading="WebSocketBusySkips" data-decimals="0">—</dd></div>
+          <div><dt>Skips with output queued</dt><dd data-reading="WebSocketPendingSkips" data-decimals="0">—</dd></div>
+          <div><dt>Skips waiting for telemetry ACK</dt><dd data-reading="WebSocketAckSkips" data-decimals="0">—</dd></div>
+          <div><dt>Skips with socket not writable</dt><dd data-reading="WebSocketBlockedSkips" data-decimals="0">—</dd></div>
+          <div><dt>Weakest Wi-Fi client signal</dt><dd data-reading="WifiClientRssi" data-decimals="0" data-unit="dBm">—</dd></div>
+          <div data-wheel-reading hidden><dt>Left rejected encoder edges</dt><dd data-reading="LeftEncoderRejected" data-decimals="0">—</dd></div>
+          <div data-wheel-reading hidden><dt>Right rejected encoder edges</dt><dd data-reading="RightEncoderRejected" data-decimals="0">—</dd></div>
         </dl>
       </article>
     </section>

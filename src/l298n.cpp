@@ -3,6 +3,7 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_rom_sys.h>
+#include <iterator>
 
 namespace {
 constexpr ledc_mode_t speedMode = LEDC_LOW_SPEED_MODE;
@@ -11,6 +12,7 @@ constexpr ledc_timer_bit_t resolution = LEDC_TIMER_10_BIT;
 constexpr uint32_t fullDuty = 1u << resolution;
 constexpr unsigned enableOffUs = 10;
 constexpr board::L298NPins pins[]{board::l298nLeft, board::l298nRight};
+constexpr int inputs[]{pins[0].inA, pins[0].inB, pins[1].inA, pins[1].inB};
 
 bool gpioLow(int pin) {
     const auto gpio = gpio_num_t(pin);
@@ -22,10 +24,7 @@ bool L298NMotorDriver::begin() {
     enabled_ = ready_ = false;
     bool ok = true;
     for (const auto& channel : pins) ok &= gpioLow(channel.enable);
-    for (const auto& channel : pins) {
-        ok &= gpioLow(channel.inA);
-        ok &= gpioLow(channel.inB);
-    }
+    for (int input : inputs) ok &= gpioLow(input);
     return ok && configure(config_);
 }
 
@@ -47,37 +46,41 @@ bool L298NMotorDriver::configure(const MotorConfig& config) {
     frequency_ = config.frequency;
 
     bool ok = true;
-    for (size_t motor = 0; motor < attached_.size(); ++motor) {
-        if (!attached_[motor]) {
+    for (size_t input = 0; input < attached_.size(); ++input) {
+        if (!attached_[input]) {
             ledc_channel_config_t setup{};
-            setup.gpio_num = pins[motor].enable;
-            setup.channel = ledc_channel_t(motor);
+            setup.gpio_num = inputs[input];
+            setup.channel = ledc_channel_t(input);
             setup.speed_mode = speedMode;
             setup.timer_sel = timer;
-            attached_[motor] = ledc_channel_config(&setup) == ESP_OK;
+            attached_[input] = ledc_channel_config(&setup) == ESP_OK;
         }
-        ok &= attached_[motor];
-        ok &= setEnableLevel(motor);
-        ok &= setInputs(motor, false, false);
+        ok &= attached_[input];
+        ok &= setInputLevel(input);
     }
+    for (size_t motor = 0; motor < std::size(pins); ++motor) ok &= setEnableLevel(motor);
     if (ok) config_ = config;
     return ready_ = ok;
 }
 
 bool L298NMotorDriver::setEnableLevel(size_t motor, bool high) {
-    if (!attached_[motor]) return !high && gpioLow(pins[motor].enable);
-    return ledc_stop(speedMode, ledc_channel_t(motor), high) == ESP_OK;
+    return gpio_set_level(gpio_num_t(pins[motor].enable), high) == ESP_OK;
 }
 
-bool L298NMotorDriver::setInputs(size_t motor, bool inA, bool inB) {
-    const bool a = gpio_set_level(gpio_num_t(pins[motor].inA), inA) == ESP_OK;
-    const bool b = gpio_set_level(gpio_num_t(pins[motor].inB), inB) == ESP_OK;
+bool L298NMotorDriver::setInputLevel(size_t input, bool high) {
+    if (!attached_[input]) return !high && gpioLow(inputs[input]);
+    return ledc_stop(speedMode, ledc_channel_t(input), high) == ESP_OK;
+}
+
+bool L298NMotorDriver::clearInputs(size_t motor) {
+    const bool a = setInputLevel(2 * motor);
+    const bool b = setInputLevel(2 * motor + 1);
     return a && b;
 }
 
-bool L298NMotorDriver::pwm(size_t motor, uint32_t duty) {
-    if (duty == fullDuty) return setEnableLevel(motor, true);
-    const auto channel = ledc_channel_t(motor);
+bool L298NMotorDriver::pwm(size_t input, uint32_t duty) {
+    if (duty == fullDuty) return setInputLevel(input, true);
+    const auto channel = ledc_channel_t(input);
     return ledc_set_duty(speedMode, channel, duty) == ESP_OK &&
         ledc_update_duty(speedMode, channel) == ESP_OK;
 }
@@ -85,34 +88,43 @@ bool L298NMotorDriver::pwm(size_t motor, uint32_t duty) {
 void L298NMotorDriver::apply(size_t motor, const MotorChannelConfig& config, float command) {
     const float normalized = limit(command);
     const float magnitude = std::abs(normalized);
-    const float duty = magnitude > .001f ?
-        std::clamp(magnitude * config.compensation, config.minimum, config.maximum) : 0;
+    const bool reverse = (normalized < 0) != config.invert;
+    const float direction = reverse ? -1 : 1;
+    const float nominalDuty = std::min(magnitude * config.compensation, config.maximum);
+    // With breakaway compensation enabled, reject small demands and use a lower release threshold.
+    const float start = std::min(.035f, .20f * config.minimum);
+    const float release = .75f * start;
+    const float threshold = sample_.direction[motor] == direction ? release : start;
+    float duty = 0;
+    if (magnitude > .001f && nominalDuty > threshold) {
+        duty = nominalDuty;
+        // Blend from the breakaway duty back to the original response at twice the minimum.
+        const float blendEnd = std::min(2 * config.minimum, config.maximum);
+        if (nominalDuty < blendEnd) {
+            const float blend = (nominalDuty - release) / (blendEnd - release);
+            duty = config.minimum + blend * (blendEnd - config.minimum);
+        }
+    }
     const auto ticks = static_cast<uint32_t>(std::lround(duty * fullDuty));
     sample_.command[motor] = normalized;
     sample_.pwm[motor] = float(ticks) / fullDuty;
     if (ticks == 0) {
         ready_ &= setEnableLevel(motor);
-        ready_ &= setInputs(motor, false, false);
+        ready_ &= clearInputs(motor);
         sample_.direction[motor] = NAN;
         return;
     }
 
-    const bool reverse = (normalized < 0) != config.invert;
-    const float direction = reverse ? -1 : 1;
+    const size_t active = 2 * motor + reverse;
     if (sample_.direction[motor] != direction) {
-        if (!setEnableLevel(motor)) {
-            ready_ = false;
-            return;
-        }
-        // Let the bridge disable before changing direction or leaving brake.
+        ready_ = setEnableLevel(motor);
         esp_rom_delay_us(enableOffUs);
-        if (!setInputs(motor, !reverse, reverse)) {
-            ready_ = false;
-            return;
-        }
-        sample_.direction[motor] = direction;
+        // The opposite input stays low, so PWM off time brakes and recirculates motor current.
+        ready_ = ready_ && clearInputs(motor) && pwm(active, ticks) && setEnableLevel(motor, true);
+        if (ready_) sample_.direction[motor] = direction;
+        return;
     }
-    ready_ = pwm(motor, ticks);
+    ready_ = pwm(active, ticks);
 }
 
 void L298NMotorDriver::setOutputs(float left, float right) {
@@ -131,8 +143,8 @@ void L298NMotorDriver::setEnabled(bool enable) {
 }
 
 void L298NMotorDriver::stop() {
-    for (size_t motor = 0; motor < attached_.size(); ++motor) ready_ &= setEnableLevel(motor);
-    for (size_t motor = 0; motor < attached_.size(); ++motor) ready_ &= setInputs(motor, false, false);
+    for (size_t motor = 0; motor < std::size(pins); ++motor) ready_ &= setEnableLevel(motor);
+    for (size_t motor = 0; motor < std::size(pins); ++motor) ready_ &= clearInputs(motor);
     sample_ = {};
 }
 
@@ -140,6 +152,6 @@ void L298NMotorDriver::brake() {
     if (!enabled_ || !ready_) return;
     stop();
     esp_rom_delay_us(enableOffUs);
-    for (size_t motor = 0; motor < attached_.size() && ready_; ++motor) ready_ = setEnableLevel(motor, true);
+    for (size_t motor = 0; motor < std::size(pins) && ready_; ++motor) ready_ = setEnableLevel(motor, true);
     if (!ready_) stop();
 }

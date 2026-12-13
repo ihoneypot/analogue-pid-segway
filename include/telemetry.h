@@ -64,9 +64,23 @@
     X(DriveOffset, "Driving setpoint offset", "°", "PID inputs", Calculated) \
     X(BalanceCorrection, "Balancing motor correction", "1", "Motors", Calculated) \
     X(SteeringCorrection, "Steering motor correction", "1", "Motors", Calculated) \
-    X(WheelSpeed, "Wheel speed", "m/s", "Motion feedback", Unavailable) \
-    X(WheelPosition, "Wheel position", "m", "Motion feedback", Unavailable) \
-    X(SideTilt, "Sideways inclination", "°", "IMU", Calculated)
+    X(WheelSpeed, "Mean wheel speed", "m/s", "Motion feedback", Calculated) \
+    X(WheelPosition, "Mean wheel displacement", "m", "Motion feedback", Calculated) \
+    X(SideTilt, "Sideways inclination", "°", "IMU", Calculated) \
+    X(LeftEncoderCount, "Left encoder count", "count", "Motion feedback", Measured) \
+    X(RightEncoderCount, "Right encoder count", "count", "Motion feedback", Measured) \
+    X(LeftWheelSpeed, "Left wheel speed", "m/s", "Motion feedback", Calculated) \
+    X(RightWheelSpeed, "Right wheel speed", "m/s", "Motion feedback", Calculated) \
+    X(LeftEncoderRejected, "Left rejected encoder edges", "count", "Motion feedback", Calculated) \
+    X(RightEncoderRejected, "Right rejected encoder edges", "count", "Motion feedback", Calculated) \
+    X(WifiDisconnects, "Wi-Fi station disconnects", "count", "System", Calculated) \
+    X(WifiDisconnectReason, "Last Wi-Fi disconnect reason", "code", "System", Measured) \
+    X(WebSocketSendFailures, "WebSocket send failures", "count", "System", Calculated) \
+    X(WebSocketBusySkips, "Samples skipped for busy sockets", "count", "System", Calculated) \
+    X(WifiClientRssi, "Weakest Wi-Fi client signal", "dBm", "System", Measured) \
+    X(WebSocketPendingSkips, "Skips with output queued", "count", "System", Calculated) \
+    X(WebSocketAckSkips, "Skips waiting for telemetry ACK", "count", "System", Calculated) \
+    X(WebSocketBlockedSkips, "Skips with socket not writable", "count", "System", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,
@@ -95,6 +109,7 @@ struct Telemetry {
     OperatingState state = OperatingState::Initialising;
     Fault fault = Fault::None;
     const char* calibrationMessage = "";
+    const char* armHint = "";
     Source pidTerms = Source::Unavailable;
     std::array<float, SignalCount> values;
 

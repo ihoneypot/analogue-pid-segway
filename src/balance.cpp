@@ -82,12 +82,17 @@ Fault SafetySupervisor::check(const SafetyConfig& s, const PIDInput& in, bool pi
     return Fault::None;
 }
 
-bool SafetySupervisor::canArm(const SafetyConfig& s, const PIDInput& in, float neutral, float rateLimit) const {
-    return in.valid && std::abs(in.angle - neutral) <= s.armAngle && std::abs(in.rate) < rateLimit;
-}
-
-bool SafetySupervisor::gravityAllowsArm(const SafetyConfig& s, float pitch, float sideways, float neutral) const {
-    return std::abs(pitch - neutral) <= s.armAngle && std::abs(sideways) <= s.armAngle;
+const char* SafetySupervisor::armPoseIssue(const SafetyConfig& s, const PIDInput& in, float neutral,
+                                          bool simulated, float gravityPitch, float sideways) const {
+    if (!in.valid) return "Wait for a valid pitch reading from the IMU.";
+    if (!(std::abs(in.angle - neutral) <= s.armAngle)) return "Bring forward/back inclination closer to the neutral angle.";
+    if (!simulated) {
+        if (!std::isfinite(gravityPitch) || !std::isfinite(sideways)) return "Hold the chassis still for a valid accelerometer reading.";
+        if (std::abs(sideways) > s.armAngle) return "Level the chassis side to side.";
+        if (std::abs(gravityPitch - neutral) > s.armAngle) return "Bring the accelerometer pitch closer to the neutral angle.";
+    }
+    if (!(std::abs(in.rate) < (simulated ? 30.f : 5.f))) return "Hold the chassis still to reduce pitch rate.";
+    return nullptr;
 }
 
 bool RecoveryWatchdog::timedOut(uint64_t now, const PIDResult& result, float correctionLimit) {

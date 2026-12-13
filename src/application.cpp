@@ -1,4 +1,6 @@
 #include "application.h"
+#include "board.h"
+#include <esp_attr.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 
@@ -10,6 +12,8 @@ Application::Application(Mpu6050& imu, IPIDController& digital, IPIDController& 
 
 bool Application::begin(const Settings& initial) {
     physical_.begin();
+    // The timer and GPIO interrupt service are allocated on the calling core.
+    if (xPortGetCoreID() != board::controlCore) return false;
     simulated_.begin();
     pid_->begin();
     pid_->configure(settings_.digital);
@@ -19,12 +23,15 @@ bool Application::begin(const Settings& initial) {
     if (result == ESP_ERR_INVALID_STATE) result = esp_task_wdt_init(&watchdog);
     watchdogReady_ = result == ESP_OK;
 
-    esp_timer_create_args_t timerConfig{};
-    timerConfig.callback = tick;
-    timerConfig.arg = this;
-    timerConfig.name = "balance";
-    timerConfig.skip_unhandled_events = true;
-    if (esp_timer_create(&timerConfig, &timer_) != ESP_OK) return false;
+    gptimer_config_t timerConfig{};
+    timerConfig.clk_src = GPTIMER_CLK_SRC_DEFAULT;
+    timerConfig.direction = GPTIMER_COUNT_UP;
+    timerConfig.resolution_hz = 1000000;
+    timerConfig.intr_priority = 1;
+    gptimer_event_callbacks_t callbacks{tick};
+    if (gptimer_new_timer(&timerConfig, &timer_) != ESP_OK ||
+        gptimer_register_event_callbacks(timer_, &callbacks, this) != ESP_OK ||
+        gptimer_enable(timer_) != ESP_OK) return false;
     const int requestedRate = initial.controlHz;
     imuReady_ = imu_.begin(requestedRate);
     if (!apply(initial)) {
@@ -42,15 +49,27 @@ bool Application::begin(const Settings& initial) {
     }
     if (simulated() && mode_.state() == OperatingState::Initialising) mode_.waiting();
     publish();
-    if (xTaskCreate(task, "balance", 6144, this, 19, &task_) != pdPASS) return false;
-    return esp_timer_start_periodic(timer_, periodUs_) == ESP_OK;
+    if (xTaskCreatePinnedToCore(task, "balance", 6144, this, 19, &task_,
+                               board::controlCore) != pdPASS) return false;
+    return startTimer();
 }
 
-void Application::tick(void* arg) {
+bool IRAM_ATTR Application::tick(gptimer_handle_t, const gptimer_alarm_event_data_t*, void* arg) {
     auto& app = *static_cast<Application*>(arg);
-    xTaskNotifyGive(app.task_);
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(app.task_, &woken);
+    return woken == pdTRUE;
 }
 void Application::task(void* arg) { static_cast<Application*>(arg)->run(); }
+
+bool Application::startTimer() {
+    gptimer_alarm_config_t alarm{};
+    alarm.alarm_count = periodUs_;
+    alarm.flags.auto_reload_on_alarm = true;
+    return gptimer_set_raw_count(timer_, 0) == ESP_OK &&
+        gptimer_set_alarm_action(timer_, &alarm) == ESP_OK &&
+        gptimer_start(timer_) == ESP_OK;
+}
 
 void Application::run() {
     watchdogReady_ = watchdogReady_ && esp_task_wdt_add(nullptr) == ESP_OK;
@@ -64,10 +83,10 @@ void Application::run() {
         frame(now, std::clamp(static_cast<float>(dtUs) * 1e-6f, .0001f, .05f), dtUs);
         if (watchdogReady_) esp_task_wdt_reset();
         if (oldPeriod != periodUs_) {
-            esp_timer_stop(timer_);
+            const bool stopped = gptimer_stop(timer_) == ESP_OK;
             ulTaskNotifyTake(pdTRUE, 0);
             previous = 0;
-            if (esp_timer_start_periodic(timer_, periodUs_) != ESP_OK) {
+            if (!stopped || !startTimer()) {
                 fault(Fault::Timing);
                 publish();
             }
@@ -126,6 +145,10 @@ bool Application::submit(const Request& request) {
     }
     portEXIT_CRITICAL(&lock_);
     return available;
+}
+
+uint32_t Application::stackHeadroom() const {
+    return task_ ? uxTaskGetStackHighWaterMark(task_) : 0;
 }
 
 void Application::finishSave() {
@@ -228,6 +251,7 @@ bool Application::apply(const Settings& next) {
     }
     if (!settings_.safety.autoBalance && next.safety.autoBalance) mode_.allowAutomatic();
     settings_ = next;
+    encoders_.setEnabled(settings_.encoders.enabled && !simulated());
     if (simulated() && mode_.state() == OperatingState::Initialising) mode_.waiting();
     periodUs_ = 1000000u / settings_.controlHz;
     ++sample_.revision;
@@ -246,7 +270,8 @@ void Application::handle(const Request& req, const PIDInput& measured) {
         Action::Rearm : req.action;
     switch (action) {
         case Action::Arm:
-            if (!sample_.canArm) return reject("Wait for calibration and hold the chassis upright and still");
+            if (!sample_.canArm) return reject(sample_.armHint[0] ? sample_.armHint :
+                "Wait for standby and hold the chassis upright and still.");
             if (!arm()) return reject("PID or motor enable failed");
             receipt_.message = "Armed";
             break;
@@ -452,13 +477,17 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
         else if (active == Fault::Battery) fault(active);
     }
     const bool calibrated = (simulated() || bootCalibrated_) && !calibration_.active() && !saving_;
-    const bool gravityAgrees = simulated() || safety_.gravityAllowsArm(
-        settings_.safety, inclination.accel, inclination.sideways, settings_.motion.trim);
-    const bool upright = calibrated && active == Fault::None && gravityAgrees &&
-        safety_.canArm(settings_.safety, in, settings_.motion.trim, simulated() ? 30.f : 5.f);
+    const char* armIssue = safety_.armPoseIssue(settings_.safety, in, settings_.motion.trim,
+                                              simulated(), inclination.accel, inclination.sideways);
+    if (saving_) armIssue = "Wait for settings to finish saving.";
+    else if (!calibrated) armIssue = "Hold the chassis still while the IMU calibrates.";
+    else if (active == Fault::Timing) armIssue = "Wait for the control loop timing to settle.";
+    else if (!armIssue && active != Fault::None) armIssue = "Clear the active safety condition before arming.";
+    const bool upright = armIssue == nullptr;
     const bool confirmed = mode_.activationReady(now, upright, settings_.safety.armConfirmMs);
     const bool driveSafe = active == Fault::None && safety_.canDrive(settings_.safety, in);
     sample_.canArm = mode_.state() == OperatingState::WaitingUpright && (simulated() ? upright : confirmed);
+    sample_.armHint = sample_.canArm ? "" : (armIssue ? armIssue : "Hold this position until arming is ready.");
     sample_.canRearm = mode_.latchedFault() != Fault::None && calibrated && SafetySupervisor::canRearm(active);
     const auto driveNow = static_cast<uint64_t>(esp_timer_get_time());
     if (mode_.driving() && (!driveSafe || drive.client != driveClient_ || !online(driveClient_) ||
@@ -505,6 +534,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_.neutral = drive.forward == 0 && drive.turn == 0;
     sample_.canArm &= mode_.state() == OperatingState::WaitingUpright && !calibration_.active() &&
         in.valid && !saving_;
+    if (mode_.state() != OperatingState::WaitingUpright) sample_.armHint = "";
     sample_.canRearm &= mode_.latchedFault() != Fault::None;
     sample_.canDrive = mode_.state() == OperatingState::Balancing && driveSafe;
     sample_.valid = in.valid;
@@ -513,6 +543,15 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_[DriveOffset] = balance_.driveOffset();
     sample_[BalanceCorrection] = correction.balance;
     sample_[SteeringCorrection] = correction.steering;
+    const auto wheels = encoders_.sample(now, settings_.encoders);
+    sample_[LeftEncoderCount] = wheels[0].count;
+    sample_[RightEncoderCount] = wheels[1].count;
+    sample_[LeftEncoderRejected] = wheels[0].rejectedEdges;
+    sample_[RightEncoderRejected] = wheels[1].rejectedEdges;
+    sample_[LeftWheelSpeed] = wheels[0].speed;
+    sample_[RightWheelSpeed] = wheels[1].speed;
+    sample_[WheelSpeed] = (wheels[0].speed + wheels[1].speed) * .5f;
+    sample_[WheelPosition] = (wheels[0].distance + wheels[1].distance) * .5f;
     collect(raw, inclination, in, result, drive);
     sample_[Battery] = simulated() ? NAN : battery_;
     sample_[LoopUs] = esp_timer_get_time() - now;

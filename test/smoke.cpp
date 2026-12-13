@@ -1,6 +1,8 @@
 #include "balance.h"
 #include "controllers.h"
+#include "websocket_output.h"
 #include <cassert>
+#include <string>
 
 namespace {
 class TestMotor final : public IMotorDriver {
@@ -21,6 +23,40 @@ public:
     float commandLimit() const override { return .6f; }
     MotorTelemetry sample;
 };
+
+void telemetrySendRate() {
+    TelemetrySendRate rate;
+    rate.completed(1000);
+    assert(std::isnan(rate.hz));
+    for (unsigned i = 1; i <= 25; ++i) rate.completed(1000 + i * 40000);
+    assert(rate.hz == 25);
+    // One 280 ms gap and eighteen ordinary intervals in a one-second window.
+    rate.completed(1281000);
+    for (unsigned i = 1; i <= 18; ++i) rate.completed(1281000 + i * 40000);
+    assert(rate.hz == 19);
+    rate.completed(4001000);
+    assert(rate.hz == .5f);
+}
+
+void partialWebSocketWrites() {
+    WebSocketOutput out;
+    std::string config(5233, 'x');
+    assert(out.push(1, config.data(), config.size(), 0));
+    assert(!out.advance(1, 100)); // Interrupted in the header.
+    assert(out.push(1, "ack", 3, 110));
+    assert(!out.push(1, config.data(), config.size(), 120));
+    assert(out.data()[0] == 126 && out.data()[1] == 20 && out.data()[2] == 113);
+    assert(!out.advance(352, 200));
+    assert(out.remaining() == 5237 - 353);
+    assert(!out.stalled(3000199) && out.stalled(3000200));
+    assert(out.advance(out.remaining(), 300));
+    assert(out.remaining() == 5 && !std::memcmp(out.data(), "\x81\x03" "ack", 5));
+    assert(out.advance(5, 400) && out.empty());
+    for (int i = 0; i < 4; ++i) assert(out.push(10, nullptr, 0, 500));
+    assert(!out.push(10, nullptr, 0, 600));
+    for (int i = 0; i < 4; ++i) assert(out.advance(2, 700));
+    assert(out.empty());
+}
 
 void autonomousBalance() {
     BalanceMode mode;
@@ -94,6 +130,8 @@ void autonomousBalance() {
 }
 
 int main() {
+    telemetrySendRate();
+    partialWebSocketWrites();
     autonomousBalance();
     DigitalPIDController pid;
     PIDConfig config;
@@ -114,15 +152,20 @@ int main() {
 
     SafetySupervisor safety;
     const SafetyConfig limits;
-    assert(!safety.canArm(limits, input));
+    assert(safety.armPoseIssue(limits, input, 0, true, NAN, NAN));
     assert(limits.armAngle == 3 && limits.armConfirmMs == 500);
-    assert(safety.gravityAllowsArm(limits, 1, -3, 1));
-    assert(!safety.gravityAllowsArm(limits, 1, 4, 1));
-    assert(!safety.gravityAllowsArm(limits, 1, NAN, 1));
+    const PIDInput nearNeutral{0, 1, 0, 0, true};
+    assert(!safety.armPoseIssue(limits, nearNeutral, 1, false, 1, -3));
+    assert(safety.armPoseIssue(limits, nearNeutral, 1, false, 1, 4));
+    assert(safety.armPoseIssue(limits, nearNeutral, 1, false, 1, NAN));
+    assert(safety.armPoseIssue(limits, nearNeutral, 1, false, 4.1f, 0));
+    const PIDInput moving{0, 1, 5, 0, true};
+    assert(safety.armPoseIssue(limits, moving, 1, false, 1, 0));
+    assert(!safety.armPoseIssue(limits, moving, 1, true, NAN, NAN));
     const PIDInput exactlyAtActivationAngle{0, 4, 0, 0, true};
     const PIDInput beyondActivationAngle{0, 4.1f, 0, 0, true};
-    assert(safety.canArm(limits, exactlyAtActivationAngle, 1));
-    assert(!safety.canArm(limits, beyondActivationAngle, 1));
+    assert(!safety.armPoseIssue(limits, exactlyAtActivationAngle, 1, false, 1, 0));
+    assert(safety.armPoseIssue(limits, beyondActivationAngle, 1, false, 1, 0));
     assert(safety.check(limits, beyondActivationAngle, true, true, true, false, NAN) == Fault::None);
     assert(limits.recoveryAngle == 10 && limits.fallAngle == 12);
     const PIDInput atRecoveryAngle{0, 10, 0, 0, true};

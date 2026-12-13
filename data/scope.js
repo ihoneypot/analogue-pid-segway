@@ -28,7 +28,7 @@ class Scope {
     this.range.onchange = () => zoom(1);
     this.pan.oninput = () => this.invalidate();
     this.list.closest("details").addEventListener("toggle", () => this.invalidate());
-    byId("clear-chart").onclick = () => this.interrupted();
+    byId("clear-chart").onclick = () => this.clear();
     const panel = byId("scope-panel");
     const button = byId("fullscreen");
     const fullscreenChanged = () => {
@@ -101,13 +101,13 @@ class Scope {
 
   push(sample) {
     const previous = this.samples.at(-1);
-    if (previous && sample.t < previous.t) this.interrupted();
+    if (previous && sample.t < previous.t) this.clear();
     if (previous?.t !== sample.t) this.samples.push(sample);
     if (this.samples.length > 3200) this.samples.splice(0, 200);
     this.invalidate();
   }
 
-  interrupted() {
+  clear() {
     this.samples = [];
     this.cursor = this.pausedAt = null;
     this.pan.value = 0;
@@ -298,15 +298,18 @@ class Recorder {
     this.chunks = [];
     this.specs = [];
     this.count = this.dropped = 0;
-    this.first = this.last = this.sequence = null;
+    this.last = this.sequence = null;
+    this.elapsed = 0;
+    this.waiting = false;
     this.recording = false;
     this.reason = "Idle";
     this.update();
   }
 
   update() {
-    const time = this.first === null ? 0 : (this.last - this.first) / 1e6;
-    text(byId("record-status"), (this.recording ? "Recording" : this.reason) +
+    const time = this.elapsed / 1e6;
+    const status = this.recording ? (this.waiting ? "Recording · waiting for telemetry" : "Recording") : this.reason;
+    text(byId("record-status"), status +
       " · " + this.count + " samples · " + time.toFixed(1) + " s · " + this.dropped + " dropped");
     byId("record-stop").disabled = !this.recording;
     byId("record-download").disabled = !this.count;
@@ -325,26 +328,43 @@ class Recorder {
   }
 
   setConfig(config) {
+    const previous = this.config;
     this.config = config;
     if (!this.recording) return;
     if (!this.specs.length) this.specs = config.signals;
+    if (config.signals.length !== this.specs.length ||
+        config.signals.some((signal, i) => signal.id !== this.specs[i].id || signal.unit !== this.specs[i].unit)) {
+      this.stop("Signal layout changed");
+      return;
+    }
+    if (previous && previous.bootId !== config.bootId) {
+      this.add(["restart", "", "", config.controller, config.revision, "",
+        config.resetReason, this.dropped, "", ...this.specs.map(() => ""), "", ""]);
+      this.last = this.sequence = null;
+    }
     this.add(["config", this.last, "", config.controller, config.revision, "", "", this.dropped,
-      JSON.stringify({version: config.version, settings: config.settings,
+      JSON.stringify({version: config.version, bootId: config.bootId, resetReason: config.resetReason, settings: config.settings,
         sources: Object.fromEntries(config.signals.map(signal => [signal.id, signal.source]))}),
-      ...this.specs.map(() => ""), ""]);
+      ...this.specs.map(() => ""), "", ""]);
   }
 
   push(sample) {
-    if (!this.recording || sample.seq === this.sequence) return;
+    if (!this.recording) return;
+    if (this.waiting) {
+      this.waiting = false;
+      this.update();
+    }
+    if (sample.seq === this.sequence) return;
     if (this.sequence !== null) {
-      if (sample.seq < this.sequence) return this.stop("Interrupted · ESP32 restarted");
-      this.dropped += sample.seq - this.sequence - 1;
+      const slots = (sample.seq - this.sequence) >>> 0;
+      if (sample.t < this.last) return this.stop("ESP32 timestamp moved backwards");
+      this.dropped += slots - 1;
+      this.elapsed += sample.t - this.last;
     }
     this.sequence = sample.seq;
-    this.first ??= sample.t;
     this.last = sample.t;
     this.add(["sample", sample.t, sample.seq, this.config.controller, sample.rev, sample.valid,
-      sample.fault, this.dropped, "", ...sample.v, sample.state ?? ""]);
+      sample.fault, this.dropped, "", ...sample.v, sample.state ?? "", sample.armHint ?? ""]);
     if (++this.count >= 30000) this.stop("Memory limit reached");
     else this.update();
   }
@@ -356,17 +376,18 @@ class Recorder {
     enableActions();
   }
 
-  interrupted() {
-    if (!this.recording) return;
+  interrupted(reason) {
+    if (!this.recording || this.waiting) return;
     this.add(["interrupted", this.last, this.sequence, this.config.controller, this.config.revision, "",
-      "WebSocket disconnected", this.dropped, "", ...this.specs.map(() => ""), ""]);
-    this.stop("Interrupted · connection lost");
+      reason, this.dropped, "", ...this.specs.map(() => ""), "", ""]);
+    this.waiting = true;
+    this.update();
   }
 
   export() {
     const header = ["event", "esp_timestamp_us", "sequence", "controller", "configuration_revision",
       "input_valid", "fault", "missing_slots", "configuration_json",
-      ...this.specs.map(signal => signal.id + "[" + signal.unit + "]"), "operating_state"].join(",") + "\r\n";
+      ...this.specs.map(signal => signal.id + "[" + signal.unit + "]"), "operating_state", "arm_hint"].join(",") + "\r\n";
     this.downloadFile("segway-telemetry.csv", ["\ufeff", header, ...this.chunks, this.rows.join("")],
       "text/csv;charset=utf-8");
   }

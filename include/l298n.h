@@ -18,12 +18,13 @@ public:
 private:
     void apply(size_t motor, const MotorChannelConfig&, float command);
     bool setEnableLevel(size_t motor, bool high = false);
-    bool setInputs(size_t motor, bool inA, bool inB);
-    bool pwm(size_t motor, uint32_t duty);
+    bool setInputLevel(size_t input, bool high = false);
+    bool clearInputs(size_t motor);
+    bool pwm(size_t input, uint32_t duty);
 
     MotorConfig config_{};
     MotorTelemetry sample_{};
-    std::array<bool, 2> attached_{};
+    std::array<bool, 4> attached_{};
     int frequency_ = 0;
     bool enabled_ = false, ready_ = false;
 };
