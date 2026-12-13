@@ -147,10 +147,6 @@ bool Application::submit(const Request& request) {
     return available;
 }
 
-uint32_t Application::stackHeadroom() const {
-    return task_ ? uxTaskGetStackHighWaterMark(task_) : 0;
-}
-
 void Application::finishSave() {
     portENTER_CRITICAL(&lock_);
     saveDone_ = true;

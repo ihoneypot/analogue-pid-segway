@@ -155,12 +155,6 @@ const char* resetReasonName(esp_reset_reason_t reason) {
 constexpr uint64_t telemetryAckTimeoutUs = 500000;
 
 constexpr size_t maxSockets = 6;
-// httpd LRU purge can close only a session that it still polls. If every session
-// were an async asset transfer, a new connection would make the httpd task spin.
-// Keep two sessions free of asset transfers, one of them for the WebSocket.
-constexpr uint32_t maxAssetJobs = maxSockets - 2;
-// Bound a whole asset transfer, because each chunk can wait send_wait_timeout.
-constexpr uint64_t assetDeadlineUs = 15000000;
 struct AssetRequest {
     httpd_req_t* request;
     const char* path;
@@ -417,8 +411,6 @@ bool WebService::begin() {
     config.lru_purge_enable = SEGWAY_TEST_LRU;
     Serial.printf("HTTP: sockets=%u LRU=%d TCP keepalive=5/2/3\n",
                   unsigned(maxSockets), int(config.lru_purge_enable));
-    // The asset task shares core 0 with httpd and must not be starved by it.
-    assetPriority_ = config.task_priority;
     config.recv_wait_timeout = 1;
     config.send_wait_timeout = 3;
     const esp_err_t error = httpd_start(&server_, &config);
@@ -470,8 +462,8 @@ esp_err_t WebService::serve(httpd_req_t* req) {
         if (!web.assets_) {
             web.assets_ = xQueueCreate(maxSockets, sizeof(AssetRequest));
             if (!web.assets_) return ESP_FAIL;
-            if (xTaskCreatePinnedToCore(sendAssets, "segway-assets", 6144, &web, web.assetPriority_,
-                                        &web.assetTask_, board::networkCore) != pdPASS) {
+            if (xTaskCreatePinnedToCore(sendAssets, "segway-assets", 6144, web.assets_, 2,
+                                        nullptr, board::networkCore) != pdPASS) {
                 vQueueDelete(web.assets_);
                 web.assets_ = nullptr;
                 return ESP_FAIL;
@@ -481,18 +473,9 @@ esp_err_t WebService::serve(httpd_req_t* req) {
         httpd_resp_set_hdr(req, "Vary", "Accept-Encoding");
         httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
         httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://192.168.4.1; style-src 'self' 'unsafe-inline'");
-        if (web.assetJobs_.load() >= maxAssetJobs) {
-            Serial.printf("HTTP: %s deferred, %u transfers in progress\n", asset.path, unsigned(maxAssetJobs));
-            httpd_resp_set_status(req, "503 Service Unavailable");
-            httpd_resp_set_type(req, "text/plain; charset=utf-8");
-            httpd_resp_set_hdr(req, "Retry-After", "1");
-            return httpd_resp_sendstr(req, "Busy. Reload the page.");
-        }
         AssetRequest job{nullptr, asset.path, acceptsGzip(req)};
         if (httpd_req_async_handler_begin(req, &job.request) != ESP_OK) return ESP_FAIL;
-        ++web.assetJobs_;
         if (xQueueSend(web.assets_, &job, 0) == pdTRUE) return ESP_OK;
-        --web.assetJobs_;
         httpd_req_async_handler_complete(job.request);
         return ESP_FAIL;
     }
@@ -501,11 +484,10 @@ esp_err_t WebService::serve(httpd_req_t* req) {
 
 // The async request owns the socket until completion. A slow file transfer
 // cannot block the HTTP task from upgrading a socket or receiving commands.
-void WebService::sendAssets(void* self) {
-    auto& web = *static_cast<WebService*>(self);
+void WebService::sendAssets(void* queue) {
     AssetRequest job{};
     char chunk[1024];
-    while (xQueueReceive(web.assets_, &job, portMAX_DELAY) == pdTRUE) {
+    while (xQueueReceive(static_cast<QueueHandle_t>(queue), &job, portMAX_DELAY) == pdTRUE) {
         auto* req = job.request;
         fs::File file;
         if (job.gzip) {
@@ -522,12 +504,7 @@ void WebService::sendAssets(void* self) {
             result = httpd_resp_sendstr(req, "Web files missing. Run pio run -t uploadfs.");
         } else {
             size_t remaining = file.size();
-            const uint64_t deadline = esp_timer_get_time() + assetDeadlineUs;
             while (remaining && result == ESP_OK) {
-                if (esp_timer_get_time() >= deadline) {
-                    result = ESP_ERR_TIMEOUT;
-                    break;
-                }
                 const size_t n = file.read(reinterpret_cast<uint8_t*>(chunk), std::min(sizeof chunk, remaining));
                 if (!n || n > remaining) {
                     result = ESP_FAIL;
@@ -544,7 +521,6 @@ void WebService::sendAssets(void* self) {
             shutdown(httpd_req_to_sockfd(req), SHUT_RDWR);
         }
         httpd_req_async_handler_complete(req);
-        --web.assetJobs_;
     }
     vTaskDelete(nullptr);
 }
@@ -595,7 +571,7 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
         return ESP_FAIL;
     }
     auto* session = static_cast<Session*>(req->sess_ctx);
-    if (!session || session->closing || session->closeAfterFlush) return ESP_FAIL;
+    if (!session || session->closing) return ESP_FAIL;
     char buffer[2049];
     httpd_ws_frame_t frame{};
     frame.payload = reinterpret_cast<uint8_t*>(buffer);
@@ -606,14 +582,8 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
         if (frame.type == HTTPD_WS_TYPE_PING) {
             return web.send(*session, buffer, frame.len, HTTPD_WS_TYPE_PONG) ? ESP_OK : ESP_FAIL;
         }
-        if (frame.type == HTTPD_WS_TYPE_CLOSE) {
-            // RFC 6455 section 5.5.1: answer CLOSE with CLOSE. Behind queued output,
-            // broadcast() sends the reply and then shuts the socket down.
-            const bool idle = session->output.empty();
-            if (web.send(*session, nullptr, 0, HTTPD_WS_TYPE_CLOSE) && !idle) {
-                session->closeAfterFlush = true;
-                return ESP_OK;
-            }
+        if (frame.type == HTTPD_WS_TYPE_CLOSE && session->output.empty()) {
+            web.send(*session, nullptr, 0, HTTPD_WS_TYPE_CLOSE);
         }
         return ESP_FAIL;
     }
@@ -776,13 +746,9 @@ void WebService::work(void* self) {
     web.maxWorkUs_ = std::max(web.maxWorkUs_, uint32_t(now - start));
     if (now >= web.nextReportUs_) {
         web.nextReportUs_ = now + 1000000;
-        Serial.printf("HTTP: clients=%u/%u peak=%u max_work_us=%u balance_stack_free=%u "
-                      "asset_stack_free=%u heap_min=%u\n",
+        Serial.printf("HTTP: clients=%u/%u peak=%u max_work_us=%u\n",
                       unsigned(web.clientCount_), unsigned(maxSockets),
-                      unsigned(web.peakClients_), unsigned(web.maxWorkUs_),
-                      unsigned(web.app_.stackHeadroom()),
-                      unsigned(web.assetTask_ ? uxTaskGetStackHighWaterMark(web.assetTask_) : 0),
-                      unsigned(esp_get_minimum_free_heap_size()));
+                      unsigned(web.peakClients_), unsigned(web.maxWorkUs_));
         web.maxWorkUs_ = web.peakClients_ = 0;
     }
     web.workQueued_ = false;
@@ -830,10 +796,6 @@ void WebService::broadcast() {
     }
     JsonText config(nullptr, cJSON_free);
     JsonText compactConfig(nullptr, cJSON_free);
-    // Build the telemetry JSON once per slot for every session that reports the
-    // same connection rate. The rate is rounded to 0.1 Hz so that sessions match.
-    JsonText sample(nullptr, cJSON_free);
-    float sampleHz = NAN;
     for (size_t i = 0; i < count; ++i) {
         const int socket = sockets[i];
         if (httpd_ws_get_fd_info(server_, socket) != HTTPD_WS_CLIENT_WEBSOCKET) continue;
@@ -847,10 +809,6 @@ void WebService::broadcast() {
         };
         if (!flush(*session)) {
             abortSession();
-            continue;
-        }
-        if (session->closeAfterFlush) {
-            if (session->output.empty()) abortSession();
             continue;
         }
         if (session->output.empty() && (session->needsConfig || session->schemaRevision != t.revision)) {
@@ -885,12 +843,8 @@ void WebService::broadcast() {
             ++skips_.blocked;
             continue;
         }
-        const float hz = std::round(session->rate.hz * 10.f) / 10.f;
-        if (!sample || !(hz == sampleHz || (std::isnan(hz) && std::isnan(sampleHz)))) {
-            sample = telemetry(state, sequence_, dropped_, hz, sendFailures_, skips_,
-                               weakestStationRssi_.load());
-            sampleHz = hz;
-        }
+        const auto sample = telemetry(state, sequence_, dropped_, session->rate.hz,
+                                      sendFailures_, skips_, weakestStationRssi_.load());
         if (sample) {
             session->sendingTelemetry = true;
             session->telemetrySequence = sequence_;

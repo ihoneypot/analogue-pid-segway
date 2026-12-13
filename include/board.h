@@ -1,8 +1,7 @@
 #pragma once
-#include <cstddef>
 
 namespace board {
-    constexpr char version[] = "0.1.26";
+    constexpr char version[] = "0.1.25";
     constexpr char dashboardVersion[] = "16\n";
     #ifndef SEGWAY_AP_SSID
     #define SEGWAY_AP_SSID "Segway-ESP32"
@@ -33,24 +32,6 @@ namespace board {
 #endif
     static_assert(leftEncoder.a < 32 && leftEncoder.b < 32 &&
                   rightEncoder.a < 32 && rightEncoder.b < 32);
-
-    // Each GPIO drives or reads one signal. The legacy L298P map below is not
-    // included because it reuses the L298N pins and is never instantiated.
-    constexpr int usedPins[]{
-        sda, scl,
-        l298nLeft.enable, l298nLeft.inA, l298nLeft.inB,
-        l298nRight.enable, l298nRight.inA, l298nRight.inB,
-        leftEncoder.a, leftEncoder.b, rightEncoder.a, rightEncoder.b,
-    };
-    constexpr bool pinsUnique() {
-        for (size_t i = 0; i < sizeof usedPins / sizeof usedPins[0]; ++i) {
-            for (size_t j = i + 1; j < sizeof usedPins / sizeof usedPins[0]; ++j) {
-                if (usedPins[i] == usedPins[j]) return false;
-            }
-        }
-        return true;
-    }
-    static_assert(pinsUnique(), "A GPIO is assigned to more than one signal");
 
     // Arduino Motor Shield Rev3 pin map for the legacy L298P backend.
     struct MotorPins {
