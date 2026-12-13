@@ -1,9 +1,36 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <new>
+
+// Count complete telemetry frames per connection. A skipped slot contributes
+// elapsed time without contributing a frame, even across a long stall.
+struct TelemetrySendRate {
+    uint64_t startUs = 0;
+    uint32_t intervals = 0;
+    float hz = NAN;
+
+    void completed(uint64_t now) {
+        if (!startUs) {
+            startUs = now;
+            return;
+        }
+        ++intervals;
+        const auto elapsed = now - startUs;
+        if (elapsed < 1000000) return;
+        hz = intervals * 1000000.f / elapsed;
+        startUs = now;
+        intervals = 0;
+    }
+};
+
+struct WebSocketSkips {
+    uint32_t pending = 0, ack = 0, blocked = 0;
+    uint32_t total() const { return pending + ack + blocked; }
+};
 
 // Owned by one httpd session. Only a command reply or pong may queue behind
 // a partial frame. Config and telemetry are generated from the latest snapshot.

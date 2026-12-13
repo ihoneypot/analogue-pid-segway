@@ -137,7 +137,7 @@ function reconnect(ws) {
 }
 
 function connect() {
-  const ws = new WebSocket("ws://" + location.host + "/ws?compact=1&paced=1");
+  const ws = new WebSocket("ws://" + location.host + "/ws?compact=1");
   let nextConfigRequest = 0;
   socket = ws;
   lastTelemetry = performance.now();
@@ -158,8 +158,6 @@ function connect() {
       applySchema(frame);
       nextConfigRequest = 0;
     } else if (frame.type === "telemetry") {
-      // Acknowledge receipt even when the schema is stale or rendering fails.
-      send({type: "telemetryAck", seq: frame.seq});
       if (!connected) return;
       if (frame.rev !== config?.revision) {
         const now = performance.now();

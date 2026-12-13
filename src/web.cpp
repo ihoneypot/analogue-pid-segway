@@ -253,7 +253,7 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason, 
 }
 
 JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, float hz,
-                   uint32_t sendFailures, uint32_t busySkips, int weakestRssi) {
+                   uint32_t sendFailures, const WebSocketSkips& skips, int weakestRssi) {
     const auto& t = status.sample;
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "telemetry");
@@ -280,13 +280,16 @@ JsonText telemetry(const Status& status, uint32_t sequence, uint32_t dropped, fl
         cJSON* value;
         switch (i) {
             case Dropped: value = cJSON_CreateNumber(dropped); break;
-            case TelemetryHz: value = cJSON_CreateNumber(hz); break;
+            case TelemetryHz: value = number(hz); break;
             case WifiDisconnects: value = cJSON_CreateNumber(disconnects); break;
             case WifiDisconnectReason:
                 value = disconnects ? cJSON_CreateNumber(wifiEvent & 0xffffu) : cJSON_CreateNull();
                 break;
             case WebSocketSendFailures: value = cJSON_CreateNumber(sendFailures); break;
-            case WebSocketBusySkips: value = cJSON_CreateNumber(busySkips); break;
+            case WebSocketBusySkips: value = cJSON_CreateNumber(skips.total()); break;
+            case WebSocketPendingSkips: value = cJSON_CreateNumber(skips.pending); break;
+            case WebSocketAckSkips: value = cJSON_CreateNumber(skips.ack); break;
+            case WebSocketBlockedSkips: value = cJSON_CreateNumber(skips.blocked); break;
             case WifiClientRssi:
                 value = weakestRssi < 0 ? cJSON_CreateNumber(weakestRssi) : cJSON_CreateNull();
                 break;
@@ -613,6 +616,11 @@ bool WebService::flush(Session& session) {
         session.sendingTelemetry = false;
         session.awaitingTelemetry = session.paced;
         session.telemetrySentUs = now;
+        session.rate.completed(now);
+        if (!session.firstTelemetryLogged) {
+            Serial.printf("WebSocket: fd=%d first telemetry sent, paced=%d\n", fd, int(session.paced));
+            session.firstTelemetryLogged = true;
+        }
     }
     return true;
 }
@@ -650,10 +658,6 @@ esp_err_t WebService::receive(Session& session, const char* data, size_t len) {
         const auto* seq = field(msg.get(), "seq");
         if (session.awaitingTelemetry && cJSON_IsNumber(seq) &&
             cJSON_GetNumberValue(seq) == session.telemetrySequence) {
-            if (!session.firstAckLogged) {
-                Serial.printf("WebSocket: fd=%d first telemetry acknowledged\n", session.socket);
-                session.firstAckLogged = true;
-            }
             session.awaitingTelemetry = false;
         }
         return ESP_OK;
@@ -790,7 +794,7 @@ void WebService::broadcast() {
         sequence_ += slots;
         dropped_ += slots - 1;
     }
-    JsonText sample(nullptr, cJSON_free), config(nullptr, cJSON_free);
+    JsonText config(nullptr, cJSON_free);
     JsonText compactConfig(nullptr, cJSON_free);
     for (size_t i = 0; i < count; ++i) {
         const int socket = sockets[i];
@@ -825,22 +829,26 @@ void WebService::broadcast() {
         if (session->awaitingTelemetry && now >= session->telemetrySentUs + telemetryAckTimeoutUs) {
             session->awaitingTelemetry = false;
         }
-        // Never build a backlog of samples or interleave them with a partial frame.
-        if (!session->output.empty() || session->awaitingTelemetry || writable(socket) == 0) {
-            ++busySkips_;
+        // Attribute each skipped slot to exactly one reason. Only legacy
+        // clients explicitly requesting paced=1 wait for an acknowledgement.
+        if (!session->output.empty()) {
+            ++skips_.pending;
             continue;
         }
-        if (!sample) {
-            if (lastBroadcast_) telemetryHz_ += .1f * (1000000.f / (now - lastBroadcast_) - telemetryHz_);
-            lastBroadcast_ = now;
-            sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_, busySkips_,
-                               weakestStationRssi_.load());
+        if (session->awaitingTelemetry) {
+            ++skips_.ack;
+            continue;
         }
+        if (writable(socket) == 0) {
+            ++skips_.blocked;
+            continue;
+        }
+        const auto sample = telemetry(state, sequence_, dropped_, session->rate.hz,
+                                      sendFailures_, skips_, weakestStationRssi_.load());
         if (sample) {
             session->sendingTelemetry = true;
             session->telemetrySequence = sequence_;
             if (!send(*session, sample.get(), std::strlen(sample.get()))) abortSession();
         }
     }
-    if (slots && !sample) lastBroadcast_ = 0;
 }

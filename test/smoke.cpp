@@ -24,6 +24,20 @@ public:
     MotorTelemetry sample;
 };
 
+void telemetrySendRate() {
+    TelemetrySendRate rate;
+    rate.completed(1000);
+    assert(std::isnan(rate.hz));
+    for (unsigned i = 1; i <= 25; ++i) rate.completed(1000 + i * 40000);
+    assert(rate.hz == 25);
+    // One 280 ms gap and eighteen ordinary intervals in a one-second window.
+    rate.completed(1281000);
+    for (unsigned i = 1; i <= 18; ++i) rate.completed(1281000 + i * 40000);
+    assert(rate.hz == 19);
+    rate.completed(4001000);
+    assert(rate.hz == .5f);
+}
+
 void partialWebSocketWrites() {
     WebSocketOutput out;
     std::string config(5233, 'x');
@@ -116,6 +130,7 @@ void autonomousBalance() {
 }
 
 int main() {
+    telemetrySendRate();
     partialWebSocketWrites();
     autonomousBalance();
     DigitalPIDController pid;
