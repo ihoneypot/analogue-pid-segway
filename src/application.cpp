@@ -185,6 +185,7 @@ void Application::disable() {
     mode_.disarm();
     calibration_.cancel();
     balance_.reset(settings_.motion.trim);
+    wheelFeedback_.reset();
     recovery_.reset();
     disableDrive();
 }
@@ -216,6 +217,7 @@ bool Application::arm() {
         return false;
     }
     balance_.reset(settings_.motion.trim);
+    wheelFeedback_.reset();
     return true;
 }
 
@@ -511,9 +513,27 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     if (!mode_.driving() || drive.client != driveClient_) drive = {};
     const bool simulationPreview = simulated() && in.valid;
     if (!mode_.armed() && simulated()) pid_->setEnabled(simulationPreview);
+    const auto wheels = encoders_.sample(now, settings_.encoders, settings_.speed.enabled);
+    sample_[LeftEncoderCount] = wheels[0].count;
+    sample_[RightEncoderCount] = wheels[1].count;
+    sample_[LeftEncoderRejected] = wheels[0].rejectedEdges;
+    sample_[RightEncoderRejected] = wheels[1].rejectedEdges;
+    sample_[LeftWheelSpeed] = wheels[0].speed;
+    sample_[RightWheelSpeed] = wheels[1].speed;
+    sample_[WheelSpeed] = (wheels[0].speed + wheels[1].speed) * .5f;
+    sample_[WheelPosition] = (wheels[0].distance + wheels[1].distance) * .5f;
+
+    const bool speedMode = !simulated() && settings_.speed.enabled;
+    WheelTarget target;
+    if (speedMode && mode_.armed() && driveSafe) {
+        target = wheelFeedback_.update(settings_.speed, drive.forward, sample_[WheelSpeed], dt);
+    } else {
+        wheelFeedback_.reset();
+    }
+    const float requestedLean = speedMode ? target.lean :
+        BalanceController::manualLean(settings_.motion, drive.forward);
     const auto pidStart = esp_timer_get_time();
-    const auto result = balance_.update(*pid_, in, settings_.motion,
-        BalanceController::manualLean(settings_.motion, drive.forward), dt);
+    const auto result = balance_.update(*pid_, in, settings_.motion, requestedLean, dt);
     sample_[PidUs] = esp_timer_get_time() - pidStart;
     MotorCorrection correction;
     if (mode_.armed()) {
@@ -541,17 +561,11 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_.fault = mode_.latchedFault();
     sample_[NeutralAngle] = settings_.motion.trim;
     sample_[DriveOffset] = balance_.driveOffset();
+    sample_[TargetSpeed] = mode_.armed() ? target.speed : NAN;
+    sample_[FilteredSpeed] = mode_.armed() ? target.filteredSpeed : NAN;
+    sample_[SpeedLean] = mode_.armed() && std::isfinite(target.speed) ? target.lean : NAN;
     sample_[BalanceCorrection] = correction.balance;
     sample_[SteeringCorrection] = correction.steering;
-    const auto wheels = encoders_.sample(now, settings_.encoders);
-    sample_[LeftEncoderCount] = wheels[0].count;
-    sample_[RightEncoderCount] = wheels[1].count;
-    sample_[LeftEncoderRejected] = wheels[0].rejectedEdges;
-    sample_[RightEncoderRejected] = wheels[1].rejectedEdges;
-    sample_[LeftWheelSpeed] = wheels[0].speed;
-    sample_[RightWheelSpeed] = wheels[1].speed;
-    sample_[WheelSpeed] = (wheels[0].speed + wheels[1].speed) * .5f;
-    sample_[WheelPosition] = (wheels[0].distance + wheels[1].distance) * .5f;
     collect(raw, inclination, in, result, drive);
     sample_[Battery] = simulated() ? NAN : battery_;
     sample_[LoopUs] = esp_timer_get_time() - now;

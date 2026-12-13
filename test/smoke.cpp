@@ -47,6 +47,29 @@ void motionAwareFusion() {
     assert(fusion.update(level, c, .005f, false).angle == 0);
 }
 
+void speedFeedback() {
+    Settings s;
+    WheelFeedback loop;
+    assert(!std::isfinite(loop.update(s.speed, 1, 0, .005f).speed));
+    s.speed.enabled = true;
+    assert(!validSettings(s));
+    s.encoders = {true, true, false, 1320, 1320, 68};
+    assert(validSettings(s));
+    for (int sign : {1, -1}) {
+        s.speed.forwardPitchSign = sign;
+        loop.reset();
+        auto stop = loop.update(s.speed, 0, .2f, .005f);
+        assert(stop.speed == 0 && stop.lean * sign < 0);
+        loop.reset();
+        auto drive = loop.update(s.speed, 1, 0, .005f);
+        assert(drive.speed == .25f && drive.lean * sign > 0);
+        loop.reset();
+        assert(loop.update(s.speed, 0, -2, .005f).lean == sign * s.speed.maxLean);
+        assert(loop.update(s.speed, 0, NAN, .005f).lean == 0);
+        assert(loop.update(s.speed, 0, 0, .005f).lean == 0);
+    }
+}
+
 void telemetrySendRate() {
     TelemetrySendRate rate;
     rate.completed(1000);
@@ -154,6 +177,7 @@ void autonomousBalance() {
 
 int main() {
     motionAwareFusion();
+    speedFeedback();
     telemetrySendRate();
     partialWebSocketWrites();
     autonomousBalance();

@@ -14,7 +14,6 @@ DRAM_ATTR const int8_t steps[]{
      1,  0,  0, -1,
      0, -1,  1,  0
 };
-constexpr uint64_t speedWindowUs = 50000;
 
 uint8_t IRAM_ATTR phase(uint32_t inputs, uint32_t a, uint32_t b) {
     return ((inputs & a) ? 2 : 0) | ((inputs & b) ? 1 : 0);
@@ -89,7 +88,9 @@ void WheelEncoders::setEnabled(bool enable) {
     enabled_ = true;
 }
 
-std::array<WheelReading, 2> WheelEncoders::sample(uint64_t nowUs, const EncoderConfig& config) {
+std::array<WheelReading, 2> WheelEncoders::sample(uint64_t nowUs, const EncoderConfig& config,
+                                                 bool feedback) {
+    const uint64_t speedWindowUs = feedback ? 20000 : 50000;
     std::array<WheelReading, 2> readings{};
     if (!enabled_) return readings;
     const int countsPerRev[]{config.leftCountsPerRev, config.rightCountsPerRev};

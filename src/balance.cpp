@@ -111,6 +111,22 @@ bool RecoveryWatchdog::timedOut(uint64_t now, const PIDResult& result, float cor
     return now - since_ >= recoveryTimeUs;
 }
 
+WheelTarget WheelFeedback::update(const SpeedConfig& c, float forward, float speed, float dt) {
+    if (!c.enabled || !std::isfinite(speed)) {
+        reset();
+        return {};
+    }
+    if (!std::isfinite(filtered_)) filtered_ = speed;
+    else filtered_ += dt / (.05f + dt) * (speed - filtered_);
+    WheelTarget target;
+    target.filteredSpeed = filtered_;
+    target.speed = limit(forward) * c.maxSpeed;
+    // Wheel travel is positive forward. Pitch direction is a sensor convention,
+    // independent of which bridge input happens to move a wheel forward.
+    target.lean = c.forwardPitchSign * limit(c.gain * (target.speed - filtered_), c.maxLean);
+    return target;
+}
+
 float BalanceController::manualLean(const MotionConfig& config, float forward) {
     // PID error is target minus measured. During a stationary forward lean, the balance mixer
     // must turn that error into positive (forward) wheel travel.

@@ -51,6 +51,11 @@ struct EncoderConfig {
     int leftCountsPerRev = 0, rightCountsPerRev = 0;
     float wheelDiameterMm = 0;
 };
+struct SpeedConfig {
+    bool enabled = false;
+    int forwardPitchSign = 1;
+    float gain = 4, maxSpeed = .25f, maxLean = 1.5f;
+};
 struct Settings {
     ControllerKind controller = ControllerKind::Digital;
     int controlHz = 200, telemetryHz = 25;
@@ -61,6 +66,7 @@ struct Settings {
     SafetyConfig safety{};
     SimulationConfig simulation{};
     EncoderConfig encoders{};
+    SpeedConfig speed{};
 
     PIDConfig& pid() {
         if (controller == ControllerKind::Analog) return analog;
@@ -128,6 +134,11 @@ void settingFields(S& s, Visit f) {
     f("encoderLeftCountsPerRev", s.encoders.leftCountsPerRev, 0, 1000000);
     f("encoderRightCountsPerRev", s.encoders.rightCountsPerRev, 0, 1000000);
     f("wheelDiameterMm", s.encoders.wheelDiameterMm, 0, 1000);
+    f("speedControl", s.speed.enabled, 0, 1);
+    f("forwardPitchSign", s.speed.forwardPitchSign, -1, 1);
+    f("speedGain", s.speed.gain, .1, 20);
+    f("maxDriveSpeed", s.speed.maxSpeed, .01, 1);
+    f("maxSpeedLean", s.speed.maxLean, .1, 3);
     f("armAngle", s.safety.armAngle, 1, 15);
     f("armConfirmMs", s.safety.armConfirmMs, 100, 10000);
     f("recoveryAngle", s.safety.recoveryAngle, 1, 45);
@@ -154,7 +165,10 @@ inline bool validSettings(const Settings& s) {
     pidFields(s.digital, check);
     pidFields(s.analog, check);
     pidFields(s.simulated, check);
-    return valid && s.imu.tiltAxis != s.imu.upAxis &&
+    const auto& e = s.encoders;
+    if (s.speed.enabled && (!e.enabled || e.leftCountsPerRev <= 0 ||
+        e.rightCountsPerRev <= 0 || e.wheelDiameterMm <= 0)) return false;
+    return valid && s.speed.forwardPitchSign && s.imu.tiltAxis != s.imu.upAxis &&
         s.imu.gyroAxis != s.imu.tiltAxis && s.imu.gyroAxis != s.imu.upAxis &&
         s.imu.tiltSign && s.imu.upSign && s.imu.gyroSign && s.motion.balanceSign &&
         s.motor.left.minimum <= s.motor.left.maximum &&

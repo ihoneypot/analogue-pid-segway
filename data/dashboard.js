@@ -66,6 +66,13 @@ const systemFields = [
     toggle("encoderInvertLeft", "Invert left encoder count"),
     toggle("encoderInvertRight", "Invert right encoder count")
   ]],
+  ["Wheel speed feedback", [
+    toggle("speedControl", "Use encoder speed for balancing"),
+    choice("forwardPitchSign", "Pitch when leaning forward", [[1, "Positive"], [-1, "Negative"]]),
+    numeric("speedGain", "Speed gain (° per m/s)", .1, 20, .1),
+    numeric("maxDriveSpeed", "Full joystick speed (m/s)", .01, 1, .01),
+    numeric("maxSpeedLean", "Max speed correction (°)", .1, 3, .1)
+  ]],
   ["Safety", [
     toggle("autoBalance", "Automatic activation from standby"),
     numeric("armAngle", "Activation angle ± (° from neutral)", 1, 15, .1),

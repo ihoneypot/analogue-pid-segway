@@ -82,7 +82,10 @@
     X(WebSocketAckSkips, "Skips waiting for telemetry ACK", "count", "System", Calculated) \
     X(WebSocketBlockedSkips, "Skips with socket not writable", "count", "System", Calculated) \
     X(AccelNorm, "Corrected acceleration magnitude", "g", "IMU", Calculated) \
-    X(AccelWeight, "Accelerometer correction weight", "1", "IMU", Calculated)
+    X(AccelWeight, "Accelerometer correction weight", "1", "IMU", Calculated) \
+    X(TargetSpeed, "Speed target", "m/s", "Motion feedback", Calculated) \
+    X(FilteredSpeed, "Filtered wheel speed", "m/s", "Motion feedback", Estimated) \
+    X(SpeedLean, "Requested speed correction", "°", "Motion feedback", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,

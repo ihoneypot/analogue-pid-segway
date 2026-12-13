@@ -238,6 +238,8 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason, 
         }
         if (((i == LeftEncoderCount || i == RightEncoderCount ||
               i == LeftEncoderRejected || i == RightEncoderRejected) && !readingWheels) ||
+            ((i == TargetSpeed || i == FilteredSpeed || i == SpeedLean) &&
+             !(leftScaled && rightScaled && status.settings.speed.enabled)) ||
             (i == LeftWheelSpeed && !leftScaled) || (i == RightWheelSpeed && !rightScaled) ||
             ((i == WheelSpeed || i == WheelPosition) && !(leftScaled && rightScaled))) {
             source = Source::Unavailable;

@@ -74,6 +74,7 @@ private:
     SensorFusion fusion_;
     ImuCalibration calibration_;
     WheelEncoders encoders_;
+    WheelFeedback wheelFeedback_;
     SimulationInput simulation_;
     BalanceController balance_;
     BalanceMode mode_;

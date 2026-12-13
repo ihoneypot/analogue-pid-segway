@@ -17,7 +17,7 @@ struct WheelReading {
 class WheelEncoders {
 public:
     void setEnabled(bool enabled);
-    std::array<WheelReading, 2> sample(uint64_t nowUs, const EncoderConfig&);
+    std::array<WheelReading, 2> sample(uint64_t nowUs, const EncoderConfig&, bool feedback);
 
 private:
     struct Channel {
