@@ -42,6 +42,8 @@ public:
     bool submit(const Request&);
     Status status();
     void finishSave();
+    // Unused stack of the control task in bytes, or 0 before the task starts.
+    uint32_t stackHeadroom() const;
 
 private:
     static bool tick(gptimer_handle_t, const gptimer_alarm_event_data_t*, void*);
