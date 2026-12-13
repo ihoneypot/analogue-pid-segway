@@ -189,3 +189,36 @@ The panel answered on the combined findings. "Agree" means agreement with the me
 | F9 | Partly (stack, watchdog) | Agree | Agree | Partly | Agree |
 
 Dissent: Azure OpenAI advised against enabling `lru_purge_enable` before the slot count is measured, because LRU purge can close a live WebSocket. For this reason F3 is a hardware test (Section 7, step 4) and not a change in PR #1. F8 was raised by the panel (Azure OpenAI, DeepSeek) and was not part of the reviewed list.
+
+## 10. Status after firmware 0.1.26
+
+The author merged PR #1 and then wrote 0.1.24 and 0.1.25. Firmware 0.1.26 fixes the remaining findings and the findings of a second review of 0.1.24 and 0.1.25.
+
+| ID | Status | Fixed in |
+|---|---|---|
+| F1 | Fixed. The dashboard no longer requests pacing. It asks for a new config frame (`configRequest`) when the revision does not match. The 500 ms acknowledgement timeout stays for `paced=1` clients. | PR #1, 0.1.25 |
+| F2 | Fixed. Each WebSocket session has a non-blocking output queue (`WebSocketOutput`), and a separate task sends the dashboard files. `work()` does not wait. | 0.1.24 |
+| F3 | Under test. `lru_purge_enable` (`SEGWAY_TEST_LRU`, default 1) and TCP keep-alive (5/2/3 s) are on. Active WebSocket sessions refresh their LRU counter on each write. | 0.1.24 |
+| F4 | Fixed. Handshake prints, `open_fn` print and a 1 s report line. | PR #1, 0.1.24 |
+| F5 | Fixed. | PR #1 |
+| F6 | Fixed. Files are sent in 1 KB chunks with HTTP keep-alive. | 0.1.24 |
+| F7 | Fixed. | PR #1 |
+| F8 | Fixed. A failed hello frame closes only through the handler return value. Outside a handler, a failed session is only shut down. | 0.1.24 |
+| F9 | Pin map checked at compile time (`static_assert` in `include/board.h`). The 1 s report line shows the free stack of the control task and the asset task, and the minimum free heap. `docs/bringup.md` recommends an RC filter or a Schmitt-trigger buffer for the encoders on the DevKit. The task watchdog configuration is unchanged. | 0.1.26 |
+
+### Findings of the review of 0.1.24 and 0.1.25
+
+| ID | Severity | Finding | Fix in 0.1.26 |
+|---|---|---|---|
+| G1 | High | ESP-IDF 5.5 keeps an async request socket out of the LRU selection. If all six sessions are asset transfers and a seventh connection arrives, the listen socket stays readable, no session can be purged, and the httpd task loops on core 0. The asset task and `segway-net` (priority 2) then cannot run. | At most four asset transfers run at once (`maxAssetJobs`). A further asset request gets 503 with `Retry-After: 1`. The asset task runs at the httpd task priority. |
+| G2 | Medium (not measured) | The telemetry JSON was built once per session in each slot. | One JSON per slot for all sessions with the same rate. `TelemetryHz` is rounded to 0.1 Hz. |
+| G3 | Low | A CLOSE frame that arrived while output was queued got no CLOSE reply (RFC 6455, section 5.5.1). | The CLOSE reply is queued. `broadcast()` shuts the socket down after the reply is sent. |
+| G4 | Low | One slow client could hold the single asset task for a long time, because each chunk can wait `send_wait_timeout` (3 s). | A whole file transfer stops after 15 s. |
+| G5 | Low | `SEGWAY_TEST_LRU`, the `open_fn` print and the 1 s report are diagnostics. | Not changed. They are needed for the hardware test. Remove them after the test. |
+
+### Verification of 0.1.26
+
+- `pio run -e esp32doit-devkit-v1` and `pio run -e lolin_c3_mini`: success, no compiler warnings.
+- Host smoke test (`g++ -std=c++17 -Wall -Wextra`, `test/smoke.cpp`): passes.
+- The pin check fails the build when a test copy of `board.h` assigns GPIO 13 twice.
+- No hardware test was done. Section 7, steps 3 and 4, still apply. The report line now also shows `balance_stack_free`, `asset_stack_free` and `heap_min`.

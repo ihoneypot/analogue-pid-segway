@@ -20,6 +20,8 @@ private:
         WebSocketOutput output{};
         TelemetrySendRate rate{};
         bool closing = false, sendingTelemetry = false;
+        // A CLOSE reply is queued behind other output; shut down after it is sent.
+        bool closeAfterFlush = false;
         bool needsConfig = true;
         unsigned schemaRevision = 0;
         uint32_t telemetrySequence = 0;
@@ -46,6 +48,9 @@ private:
     httpd_handle_t server_ = nullptr;
     bool dashboardReady_ = false;
     QueueHandle_t assets_ = nullptr;
+    TaskHandle_t assetTask_ = nullptr;
+    UBaseType_t assetPriority_ = tskIDLE_PRIORITY + 5;
+    std::atomic<uint32_t> assetJobs_{0};
     uint64_t nextReportUs_ = 0;
     uint32_t maxWorkUs_ = 0, clientCount_ = 0, peakClients_ = 0;
     enum class SaveState { Idle, Requested, Saved, Failed };
