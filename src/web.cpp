@@ -242,7 +242,7 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason, 
             ((i == TargetSpeed || i == FilteredSpeed || i == SpeedLean) &&
              !(leftScaled && rightScaled && status.settings.speed.enabled)) ||
             (i == LeftWheelSpeed && !leftScaled) || (i == RightWheelSpeed && !rightScaled) ||
-            ((i == WheelSpeed || i == WheelPosition) && !(leftScaled && rightScaled))) {
+            ((i == WheelSpeed || i == WheelPosition || i == WheelAcceleration) && !(leftScaled && rightScaled))) {
             source = Source::Unavailable;
         }
         auto* entry = compact ? cJSON_CreateArray() : cJSON_CreateObject();

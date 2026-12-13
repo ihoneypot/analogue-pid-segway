@@ -521,6 +521,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_[LeftWheelSpeed] = wheels[0].speed;
     sample_[RightWheelSpeed] = wheels[1].speed;
     sample_[WheelSpeed] = (wheels[0].speed + wheels[1].speed) * .5f;
+    sample_[WheelAcceleration] = (wheels[0].acceleration + wheels[1].acceleration) * .5f;
     sample_[WheelPosition] = (wheels[0].distance + wheels[1].distance) * .5f;
 
     const bool speedMode = !simulated() && settings_.speed.enabled;
@@ -535,11 +536,12 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     const auto pidStart = esp_timer_get_time();
     const auto result = balance_.update(*pid_, in, settings_.motion, requestedLean, dt);
     sample_[PidUs] = esp_timer_get_time() - pidStart;
+    const float correctionLimit = std::min(settings_.pid().outputLimit, motor_->commandLimit());
+    sample_[CorrectionLimit] = correctionLimit;
     MotorCorrection correction;
     if (mode_.armed()) {
         if (!result.valid || result.fault || !pid_->healthy()) fault(Fault::PID);
-        else if (!simulated() && recovery_.timedOut(now, result,
-                     std::min(settings_.pid().outputLimit, motor_->commandLimit()))) {
+        else if (!simulated() && recovery_.timedOut(now, result, correctionLimit)) {
             fault(Fault::Recovery);
         }
         else {

@@ -56,12 +56,12 @@ void WheelEncoders::setEnabled(bool enable) {
     const auto service = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
     if (service != ESP_OK && service != ESP_ERR_INVALID_STATE) return;
 
-    speedAtUs_ = 0;
+    speedAtUs_ = previousWindowUs_ = 0;
     for (auto& channel : channels_) {
         channel.ticks = channel.lastTicks = 0;
         channel.rejectedEdges = 0;
         channel.count = channel.speedOrigin = 0;
-        channel.ticksPerSecond = NAN;
+        channel.ticksPerSecond = channel.ticksPerSecondSquared = NAN;
         const auto a = static_cast<gpio_num_t>(channel.pins.a);
         const auto b = static_cast<gpio_num_t>(channel.pins.b);
 #if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
@@ -107,8 +107,12 @@ std::array<WheelReading, 2> WheelEncoders::sample(uint64_t nowUs, const EncoderC
         channel.count += static_cast<int32_t>(ticks - channel.lastTicks);
         channel.lastTicks = ticks;
         if (updateSpeed) {
+            const float previous = channel.ticksPerSecond;
             channel.ticksPerSecond = static_cast<float>(channel.count - channel.speedOrigin) *
                                     (1000000.f / elapsed);
+            // Windowed speeds correspond to their midpoints.
+            channel.ticksPerSecondSquared = (channel.ticksPerSecond - previous) *
+                                            (2000000.f / (elapsed + previousWindowUs_));
         }
         if (first || updateSpeed) channel.speedOrigin = channel.count;
 
@@ -119,8 +123,10 @@ std::array<WheelReading, 2> WheelEncoders::sample(uint64_t nowUs, const EncoderC
             const float metresPerCount = circumference / countsPerRev[i];
             reading.distance = reading.count * metresPerCount;
             reading.speed = channel.ticksPerSecond * signs[i] * metresPerCount;
+            reading.acceleration = channel.ticksPerSecondSquared * signs[i] * metresPerCount;
         }
     }
+    if (updateSpeed) previousWindowUs_ = elapsed;
     if (first || updateSpeed) speedAtUs_ = nowUs;
     return readings;
 }

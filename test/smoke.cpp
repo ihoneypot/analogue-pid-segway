@@ -1,5 +1,6 @@
 #include "balance.h"
 #include "hardware.h"
+#include "l298n.h"
 #include "controllers.h"
 #include "websocket_output.h"
 #include <cassert>
@@ -94,6 +95,27 @@ void positionHold() {
     stopAt(3);
     loop.reset();
     assert(!std::isfinite(loop.update(s, {}, 0, 3, .005f).positionError));
+}
+
+void softBreakaway() {
+    MotorChannelConfig c{1, .2f, .65f, false};
+    assert(compensatedDuty(c, .03f, false, 0) == 0);
+    const float first = compensatedDuty(c, .047f, false, 0);
+    const float middle = compensatedDuty(c, .047f, true, 30000);
+    const float held = compensatedDuty(c, .047f, true, 60000);
+    assert(.047f <= first && first < .08f && first < middle && middle < held);
+    assert(held > .20f && held < .22f);
+    assert(compensatedDuty(c, .047f, false, 90000) == first);
+    assert(compensatedDuty(c, .55f, false, 0) == .55f);
+    assert(compensatedDuty(c, 0, true, 100000) == 0);
+    for (float minimum : {0.f, .05f, .2f, .5f}) {
+        c.minimum = minimum;
+        for (int step = 0; step <= 1000; ++step) {
+            const float m = step * .001f;
+            const float duty = compensatedDuty(c, m, true, 30000);
+            assert(std::isfinite(duty) && duty >= 0 && duty <= c.maximum);
+        }
+    }
 }
 
 void telemetrySendRate() {
@@ -205,6 +227,7 @@ int main() {
     motionAwareFusion();
     speedFeedback();
     positionHold();
+    softBreakaway();
     telemetrySendRate();
     partialWebSocketWrites();
     autonomousBalance();

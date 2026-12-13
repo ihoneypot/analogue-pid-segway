@@ -11,6 +11,7 @@ struct WheelReading {
     float count = NAN;
     float speed = NAN;
     float distance = NAN;
+    float acceleration = NAN;
     float rejectedEdges = NAN;
 };
 
@@ -34,11 +35,11 @@ private:
         uint32_t lastTicks = 0;
         int64_t count = 0;
         int64_t speedOrigin = 0;
-        float ticksPerSecond = NAN;
+        float ticksPerSecond = NAN, ticksPerSecondSquared = NAN;
     };
 
     static void edge(void*);
     Channel channels_[2]{Channel{board::leftEncoder}, Channel{board::rightEncoder}};
-    uint64_t speedAtUs_ = 0;
+    uint64_t speedAtUs_ = 0, previousWindowUs_ = 0;
     bool enabled_ = false;
 };

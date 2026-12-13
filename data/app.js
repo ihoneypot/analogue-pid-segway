@@ -99,6 +99,10 @@ function displayFrame(frame) {
   text(byId("calibration-status"), frame.calibrationMessage ?? "");
   for (const node of all("[data-reading]")) {
     const value = frame.v[indexes.get(node.dataset.reading)];
+    if (node.dataset.reading === "Saturated") {
+      text(node, Number.isFinite(value) ? (value ? "Yes" : "No") : "—");
+      continue;
+    }
     text(node, Number.isFinite(value) ? fmt(value * Number(node.dataset.scale ?? 1), Number(node.dataset.decimals ?? 2)) +
       (node.dataset.unit ? " " + node.dataset.unit : "") : "—");
   }

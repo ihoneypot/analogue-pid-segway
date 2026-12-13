@@ -3,6 +3,7 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <esp_rom_sys.h>
+#include <esp_timer.h>
 #include <iterator>
 
 namespace {
@@ -85,26 +86,14 @@ bool L298NMotorDriver::pwm(size_t input, uint32_t duty) {
         ledc_update_duty(speedMode, channel) == ESP_OK;
 }
 
-void L298NMotorDriver::apply(size_t motor, const MotorChannelConfig& config, float command) {
+void L298NMotorDriver::apply(size_t motor, const MotorChannelConfig& config, float command, uint64_t now) {
     const float normalized = limit(command);
     const float magnitude = std::abs(normalized);
     const bool reverse = (normalized < 0) != config.invert;
     const float direction = reverse ? -1 : 1;
-    const float nominalDuty = std::min(magnitude * config.compensation, config.maximum);
-    // With breakaway compensation enabled, reject small demands and use a lower release threshold.
-    const float start = std::min(.035f, .20f * config.minimum);
-    const float release = .75f * start;
-    const float threshold = sample_.direction[motor] == direction ? release : start;
-    float duty = 0;
-    if (magnitude > .001f && nominalDuty > threshold) {
-        duty = nominalDuty;
-        // Blend from the breakaway duty back to the original response at twice the minimum.
-        const float blendEnd = std::min(2 * config.minimum, config.maximum);
-        if (nominalDuty < blendEnd) {
-            const float blend = (nominalDuty - release) / (blendEnd - release);
-            duty = config.minimum + blend * (blendEnd - config.minimum);
-        }
-    }
+    const bool continuing = sample_.direction[motor] == direction;
+    if (!continuing) startedUs_[motor] = now;
+    const float duty = compensatedDuty(config, magnitude, continuing, now - startedUs_[motor]);
     const auto ticks = static_cast<uint32_t>(std::lround(duty * fullDuty));
     sample_.command[motor] = normalized;
     sample_.pwm[motor] = float(ticks) / fullDuty;
@@ -132,8 +121,9 @@ void L298NMotorDriver::setOutputs(float left, float right) {
         stop();
         return;
     }
-    apply(0, config_.left, left);
-    if (ready_) apply(1, config_.right, right);
+    const uint64_t now = esp_timer_get_time();
+    apply(0, config_.left, left, now);
+    if (ready_) apply(1, config_.right, right, now);
     if (!ready_) stop();
 }
 

@@ -35,6 +35,10 @@ On the DevKit V1, Wi-Fi, network polling and the HTTP/WebSocket server run on co
 
 To check the browser with no motor power, select **System → Simulation**, apply, and switch to **Oscilloscope**. The default sine input exercises the simulation PID while disarmed. Use **Pendulum plant** and arm the simulated driver to close the virtual loop.
 
+## Wheel feedback
+
+Firmware 0.1.30 uses LittleFS dashboard 20. The complementary filter reduces accelerometer influence during motion and the L298N softens small starts and reversals. Existing encoder settings continue to provide measurements. Speed regulation and stationary position hold are separate opt-in controls in **System**. Follow the [commissioning sequence](docs/bringup.md#commissioning-the-balance-changes) to enable them in order.
+
 ## Bring-up
 
 - [L298N, JGB37-520 and encoder wiring](docs/wiring.md)
@@ -52,9 +56,9 @@ Create release work branches from `develop` and commit each released firmware ve
 
 The controller can calibrate and balance at startup with the phone disconnected. The default activation window is **±3° from neutral for 500 ms**. Adjust both settings in **System**. **Automatic self-balancing** in **Drive** controls activation from standby. After balance starts, **Enable manual driving** unlocks the joystick for that browser. Follow the powered bench checks before enabling motor power. An IMU-only build can hold a tuned inclination and may still drift along the floor.
 
-Fresh settings and upgrades start with automatic activation off. The JGB37-520 upgrade retains IMU calibration, PID settings and the saved motion limits. It resets minimum motor duty so you can measure the new motors' starting duty. After the powered bench checks, enable **Automatic self-balancing** in **Drive** and use **Save to ESP32** while disarmed.
+Fresh settings start with automatic activation off. Upgrading from 0.1.26 retains the stored automatic activation setting, motor duty limits, IMU calibration, PID settings and encoder geometry. Older settings from before the JGB37-520 upgrade reset minimum motor duty and automatic activation. After the powered bench checks, enable **Automatic self-balancing** in **Drive** and use **Save to ESP32** while disarmed.
 
-The host-side smoke check covers PID limits, simulated input, startup and fault transitions, neutral correction, drive timeouts, ramps and steering priority.
+The host-side smoke check covers sensor fusion, speed feedback, position hold, motor compensation, PID limits, simulated input, startup and fault transitions, neutral correction, drive timeouts, ramps and steering priority.
 
 ```sh
 c++ -std=c++17 -Iinclude test/smoke.cpp src/controllers.cpp src/balance.cpp src/fusion.cpp -o /tmp/segway-smoke
@@ -66,7 +70,7 @@ c++ -std=c++17 -Iinclude test/smoke.cpp src/controllers.cpp src/balance.cpp src/
 | Files | Change |
 | --- | --- |
 | `include/application.h`, `src/application.cpp`, `include/balance.h`, `src/balance.cpp` | Upright confirmation, manual-drive ownership and heartbeat, recovery and fault rearm |
-| `include/hardware.h`, `src/hardware.cpp` | Gravity check during activation and stationary neutral-angle capture |
+| `include/hardware.h`, `src/hardware.cpp`, `src/fusion.cpp` | Gravity check during activation and stationary neutral-angle capture |
 | `include/settings.h`, `src/storage.cpp` | Configurable activation and recovery limits, storage migration |
 | `include/telemetry.h`, `src/web.cpp`, `data/index.html`, `data/app.js` | Manual-drive and rearm controls, status, and WebSocket commands |
 | `test/smoke.cpp`, `README.md`, `docs/architecture.md`, `docs/bringup.md`, `docs/protocol.md` | Host checks, commissioning sequence and protocol updates |
