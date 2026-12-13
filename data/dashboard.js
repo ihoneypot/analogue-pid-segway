@@ -73,6 +73,11 @@ const systemFields = [
     numeric("maxDriveSpeed", "Full joystick speed (m/s)", .01, 1, .01),
     numeric("maxSpeedLean", "Max speed correction (°)", .1, 3, .1)
   ]],
+  ["Stationary position hold", [
+    toggle("positionHold", "Hold position with speed feedback"),
+    numeric("positionGain", "Position gain (1/s)", .1, 4, .1),
+    numeric("maxHoldSpeed", "Max return speed (m/s)", .005, .15, .005)
+  ]],
   ["Safety", [
     toggle("autoBalance", "Automatic activation from standby"),
     numeric("armAngle", "Activation angle ± (° from neutral)", 1, 15, .1),

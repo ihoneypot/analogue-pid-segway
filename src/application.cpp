@@ -526,7 +526,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     const bool speedMode = !simulated() && settings_.speed.enabled;
     WheelTarget target;
     if (speedMode && mode_.armed() && driveSafe) {
-        target = wheelFeedback_.update(settings_.speed, drive.forward, sample_[WheelSpeed], dt);
+        target = wheelFeedback_.update(settings_, drive, sample_[WheelSpeed], sample_[WheelPosition], dt);
     } else {
         wheelFeedback_.reset();
     }
@@ -561,6 +561,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     sample_.fault = mode_.latchedFault();
     sample_[NeutralAngle] = settings_.motion.trim;
     sample_[DriveOffset] = balance_.driveOffset();
+    sample_[HoldError] = mode_.armed() ? target.positionError : NAN;
     sample_[TargetSpeed] = mode_.armed() ? target.speed : NAN;
     sample_[FilteredSpeed] = mode_.armed() ? target.filteredSpeed : NAN;
     sample_[SpeedLean] = mode_.armed() && std::isfinite(target.speed) ? target.lean : NAN;

@@ -192,6 +192,20 @@ function command(button) {
   const form = button.dataset.form && byId(button.dataset.form);
   if (form) {
     if (!form.reportValidity()) return;
+    if (form.id === "system-form") {
+      const field = name => form.elements.namedItem(name);
+      const speed = field("speedControl").checked;
+      if (field("positionHold").checked && !speed) {
+        text(byId("message"), "Enable wheel speed feedback before position hold.");
+        return;
+      }
+      if (speed && (!field("encoderEnabled").checked ||
+          ["encoderLeftCountsPerRev", "encoderRightCountsPerRev", "wheelDiameterMm"]
+            .some(name => Number(field(name).value) <= 0))) {
+        text(byId("message"), "Speed feedback needs both encoder scales and the wheel diameter. Enable wheel encoders first.");
+        return;
+      }
+    }
     payload.values = {};
     for (const input of form.querySelectorAll("[data-dirty]")) {
       if (input.disabled) continue;

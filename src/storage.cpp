@@ -4,7 +4,7 @@
 
 namespace {
 struct Record {
-    uint32_t schema = 7;
+    uint32_t schema = 8;
     Settings settings;
 };
 struct MotionV1 { float trim, driveAngle, steering, setpointSlew; int balanceSign; };
@@ -64,12 +64,14 @@ bool SettingsStore::load(Settings& out) const {
     if (!nvs.begin(storeName, true)) return false;
     const auto length = nvs.getBytesLength(settingsKey);
     Settings settings;
-    // Schema 6 ends just before the appended speed settings. Read only the
-    // stored prefix so the new feedback loop stays off on an existing robot.
+    // Read the matching prefix. Appended controls retain their default-off
+    // initializers when loading a record made before they existed.
     constexpr auto schema6 = offsetof(Record, settings) + offsetof(Settings, speed);
-    if (length == schema6) {
+    constexpr auto schema7 = offsetof(Record, settings) + offsetof(Settings, hold);
+    if (length == schema6 || length == schema7) {
         Record record{};
-        if (nvs.getBytes(settingsKey, &record, length) != length || record.schema != 6) return false;
+        if (nvs.getBytes(settingsKey, &record, length) != length ||
+            record.schema != (length == schema6 ? 6u : 7u)) return false;
         settings = record.settings;
     } else if (length == sizeof(Record)) {
         Record record;

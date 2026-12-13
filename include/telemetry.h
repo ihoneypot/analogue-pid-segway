@@ -85,7 +85,8 @@
     X(AccelWeight, "Accelerometer correction weight", "1", "IMU", Calculated) \
     X(TargetSpeed, "Speed target", "m/s", "Motion feedback", Calculated) \
     X(FilteredSpeed, "Filtered wheel speed", "m/s", "Motion feedback", Estimated) \
-    X(SpeedLean, "Requested speed correction", "°", "Motion feedback", Calculated)
+    X(SpeedLean, "Requested speed correction", "°", "Motion feedback", Calculated) \
+    X(HoldError, "Position hold error", "m", "Motion feedback", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,

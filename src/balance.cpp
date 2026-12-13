@@ -111,7 +111,10 @@ bool RecoveryWatchdog::timedOut(uint64_t now, const PIDResult& result, float cor
     return now - since_ >= recoveryTimeUs;
 }
 
-WheelTarget WheelFeedback::update(const SpeedConfig& c, float forward, float speed, float dt) {
+WheelTarget WheelFeedback::update(const Settings& settings, const DriveCommand& drive,
+                                  float speed, float position, float dt) {
+    const auto& c = settings.speed;
+    const auto& hold = settings.hold;
     if (!c.enabled || !std::isfinite(speed)) {
         reset();
         return {};
@@ -120,7 +123,30 @@ WheelTarget WheelFeedback::update(const SpeedConfig& c, float forward, float spe
     else filtered_ += dt / (.05f + dt) * (speed - filtered_);
     WheelTarget target;
     target.filteredSpeed = filtered_;
-    target.speed = limit(forward) * c.maxSpeed;
+    target.speed = limit(drive.forward) * c.maxSpeed;
+    // Forget the old location while driving or turning. Allow the wheels to
+    // settle before capturing a fresh location, including after a timeout.
+    if (!hold.enabled || drive.forward != 0 || drive.turn != 0 || !std::isfinite(position)) {
+        anchor_ = NAN;
+        settled_ = 0;
+    } else {
+        if (!std::isfinite(anchor_)) {
+            settled_ = std::abs(filtered_) < .03f ? settled_ + dt : 0;
+            if (settled_ >= .15f) anchor_ = position;
+        }
+        if (std::isfinite(anchor_)) {
+            const float error = anchor_ - position;
+            if (std::abs(error) > .20f) {
+                // A large displacement is a new stop, not a return journey.
+                anchor_ = NAN;
+                settled_ = 0;
+            } else {
+                target.positionError = error;
+                const float correction = error - limit(error, .003f);
+                target.speed = limit(hold.gain * correction, std::min(c.maxSpeed, hold.maxSpeed));
+            }
+        }
+    }
     // Wheel travel is positive forward. Pitch direction is a sensor convention,
     // independent of which bridge input happens to move a wheel forward.
     target.lean = c.forwardPitchSign * limit(c.gain * (target.speed - filtered_), c.maxLean);

@@ -35,6 +35,8 @@ Autonomous **BALANCING** holds neutral with the joystick locked. **Enable manual
 
 The inner loop takes its requested lean angle from the motion layer. Each JGB37-520 quadrature encoder is decoded on both edges of A and B using GPIO interrupts. The control task snapshots counts and computes speed over roughly 50 ms. After calibration, telemetry reports speed for each wheel, their mean speed and mean signed wheel travel from encoder activation. It assumes equal wheel diameters. Optional speed control shortens the speed window to 20 ms, filters the mean with a 50 ms time constant and samples it before PID evaluation. The joystick requests signed speed. The speed error times the gain and forward pitch sign produces a lean request, bounded by the speed correction limit and the existing driving inclination and slew limits. At rest forward motion requests backward lean. Missing speed or reaching the recovery angle returns the target to neutral. Disarming clears feedback. Simulation retains direct lean control.
 
+With position hold selected, the outer loop captures mean wheel position once the joystick is centered and filtered speed stays below 0.03 m/s for 150 ms. It converts displacement beyond 3 mm to a signed speed target capped by both speed limits. Joystick motion, steering, displacement beyond 20 cm, recovery, loss of a usable measurement or disarming clears the reference. Position is relative wheel travel, so slip will affect accuracy.
+
 ## Digital PID
 
 Inclination is in degrees, angular velocity in degrees/s, and elapsed time in seconds. The controller records the setpoint `r`, angle `y`, and error `e = r - y`. Inside the deadband it uses zero error for P and I.

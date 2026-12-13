@@ -60,16 +60,16 @@ private:
 };
 
 struct WheelTarget {
-    float speed = NAN, filteredSpeed = NAN;
+    float speed = NAN, filteredSpeed = NAN, positionError = NAN;
     float lean = 0;
 };
 
 class WheelFeedback {
 public:
-    WheelTarget update(const SpeedConfig&, float forward, float speed, float dt);
+    WheelTarget update(const Settings&, const DriveCommand&, float speed, float position, float dt);
     void reset() { *this = {}; }
 private:
-    float filtered_ = NAN;
+    float filtered_ = NAN, anchor_ = NAN, settled_ = 0;
 };
 
 struct MotorCorrection { float balance = 0, steering = 0; };

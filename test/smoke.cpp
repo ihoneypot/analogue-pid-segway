@@ -50,7 +50,7 @@ void motionAwareFusion() {
 void speedFeedback() {
     Settings s;
     WheelFeedback loop;
-    assert(!std::isfinite(loop.update(s.speed, 1, 0, .005f).speed));
+    assert(!std::isfinite(loop.update(s, {1}, 0, 0, .005f).speed));
     s.speed.enabled = true;
     assert(!validSettings(s));
     s.encoders = {true, true, false, 1320, 1320, 68};
@@ -58,16 +58,42 @@ void speedFeedback() {
     for (int sign : {1, -1}) {
         s.speed.forwardPitchSign = sign;
         loop.reset();
-        auto stop = loop.update(s.speed, 0, .2f, .005f);
+        auto stop = loop.update(s, {}, .2f, 0, .005f);
         assert(stop.speed == 0 && stop.lean * sign < 0);
         loop.reset();
-        auto drive = loop.update(s.speed, 1, 0, .005f);
+        auto drive = loop.update(s, {1}, 0, 0, .005f);
         assert(drive.speed == .25f && drive.lean * sign > 0);
         loop.reset();
-        assert(loop.update(s.speed, 0, -2, .005f).lean == sign * s.speed.maxLean);
-        assert(loop.update(s.speed, 0, NAN, .005f).lean == 0);
-        assert(loop.update(s.speed, 0, 0, .005f).lean == 0);
+        assert(loop.update(s, {}, -2, 0, .005f).lean == sign * s.speed.maxLean);
+        assert(loop.update(s, {}, NAN, 0, .005f).lean == 0);
+        assert(loop.update(s, {}, 0, 0, .005f).lean == 0);
     }
+}
+
+void positionHold() {
+    Settings s;
+    s.hold.enabled = true;
+    assert(!validSettings(s));
+    s.speed.enabled = true;
+    s.encoders = {true, true, false, 1320, 1320, 68};
+    assert(validSettings(s));
+    WheelFeedback loop;
+    const auto stopAt = [&](float location) {
+        for (int i = 0; i < 40; ++i) loop.update(s, {}, 0, location, .005f);
+    };
+    stopAt(2);
+    assert(loop.update(s, {}, 0, 2.002f, .005f).speed == 0);
+    assert(loop.update(s, {}, 0, 2.1f, .005f).speed == -s.hold.maxSpeed);
+    assert(loop.update(s, {}, 0, 1.9f, .005f).speed == s.hold.maxSpeed);
+    assert(!std::isfinite(loop.update(s, {0, 1}, 0, 2, .005f).positionError));
+    assert(loop.update(s, {1}, 0, 2.1f, .005f).speed == s.speed.maxSpeed);
+    assert(!std::isfinite(loop.update(s, {}, 0, 2.1f, .005f).positionError));
+    stopAt(2.1f);
+    assert(loop.update(s, {}, 0, 2.1f, .005f).positionError == 0);
+    assert(!std::isfinite(loop.update(s, {}, 0, 3, .005f).positionError));
+    stopAt(3);
+    loop.reset();
+    assert(!std::isfinite(loop.update(s, {}, 0, 3, .005f).positionError));
 }
 
 void telemetrySendRate() {
@@ -178,6 +204,7 @@ void autonomousBalance() {
 int main() {
     motionAwareFusion();
     speedFeedback();
+    positionHold();
     telemetrySendRate();
     partialWebSocketWrites();
     autonomousBalance();

@@ -56,6 +56,10 @@ struct SpeedConfig {
     int forwardPitchSign = 1;
     float gain = 4, maxSpeed = .25f, maxLean = 1.5f;
 };
+struct HoldConfig {
+    bool enabled = false;
+    float gain = 1, maxSpeed = .05f;
+};
 struct Settings {
     ControllerKind controller = ControllerKind::Digital;
     int controlHz = 200, telemetryHz = 25;
@@ -67,6 +71,7 @@ struct Settings {
     SimulationConfig simulation{};
     EncoderConfig encoders{};
     SpeedConfig speed{};
+    HoldConfig hold{};
 
     PIDConfig& pid() {
         if (controller == ControllerKind::Analog) return analog;
@@ -139,6 +144,9 @@ void settingFields(S& s, Visit f) {
     f("speedGain", s.speed.gain, .1, 20);
     f("maxDriveSpeed", s.speed.maxSpeed, .01, 1);
     f("maxSpeedLean", s.speed.maxLean, .1, 3);
+    f("positionHold", s.hold.enabled, 0, 1);
+    f("positionGain", s.hold.gain, .1, 4);
+    f("maxHoldSpeed", s.hold.maxSpeed, .005, .15);
     f("armAngle", s.safety.armAngle, 1, 15);
     f("armConfirmMs", s.safety.armConfirmMs, 100, 10000);
     f("recoveryAngle", s.safety.recoveryAngle, 1, 45);
@@ -165,6 +173,7 @@ inline bool validSettings(const Settings& s) {
     pidFields(s.digital, check);
     pidFields(s.analog, check);
     pidFields(s.simulated, check);
+    if (s.hold.enabled && !s.speed.enabled) return false;
     const auto& e = s.encoders;
     if (s.speed.enabled && (!e.enabled || e.leftCountsPerRev <= 0 ||
         e.rightCountsPerRev <= 0 || e.wheelDiameterMm <= 0)) return false;
