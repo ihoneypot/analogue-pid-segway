@@ -1,6 +1,8 @@
 #include "balance.h"
 #include "controllers.h"
+#include "websocket_output.h"
 #include <cassert>
+#include <string>
 
 namespace {
 class TestMotor final : public IMotorDriver {
@@ -21,6 +23,26 @@ public:
     float commandLimit() const override { return .6f; }
     MotorTelemetry sample;
 };
+
+void partialWebSocketWrites() {
+    WebSocketOutput out;
+    std::string config(5233, 'x');
+    assert(out.push(1, config.data(), config.size(), 0));
+    assert(!out.advance(1, 100)); // Interrupted in the header.
+    assert(out.push(1, "ack", 3, 110));
+    assert(!out.push(1, config.data(), config.size(), 120));
+    assert(out.data()[0] == 126 && out.data()[1] == 20 && out.data()[2] == 113);
+    assert(!out.advance(352, 200));
+    assert(out.remaining() == 5237 - 353);
+    assert(!out.stalled(3000199) && out.stalled(3000200));
+    assert(out.advance(out.remaining(), 300));
+    assert(out.remaining() == 5 && !std::memcmp(out.data(), "\x81\x03" "ack", 5));
+    assert(out.advance(5, 400) && out.empty());
+    for (int i = 0; i < 4; ++i) assert(out.push(10, nullptr, 0, 500));
+    assert(!out.push(10, nullptr, 0, 600));
+    for (int i = 0; i < 4; ++i) assert(out.advance(2, 700));
+    assert(out.empty());
+}
 
 void autonomousBalance() {
     BalanceMode mode;
@@ -94,6 +116,7 @@ void autonomousBalance() {
 }
 
 int main() {
+    partialWebSocketWrites();
     autonomousBalance();
     DigitalPIDController pid;
     PIDConfig config;

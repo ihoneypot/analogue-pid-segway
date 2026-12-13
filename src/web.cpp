@@ -16,6 +16,10 @@
 #include <string_view>
 #include <type_traits>
 
+#ifndef SEGWAY_TEST_LRU
+#define SEGWAY_TEST_LRU 1
+#endif
+
 namespace {
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 using JsonText = std::unique_ptr<char, decltype(&cJSON_free)>;
@@ -150,89 +154,19 @@ const char* resetReasonName(esp_reset_reason_t reason) {
 // A paced client that loses or ignores one acknowledgement must not stop its telemetry.
 constexpr uint64_t telemetryAckTimeoutUs = 500000;
 
-int waitWritable(int socket, int64_t waitUs) {
-    fd_set writable;
-    FD_ZERO(&writable);
-    FD_SET(socket, &writable);
-    timeval timeout{};
-    timeout.tv_sec = waitUs / 1000000;
-    timeout.tv_usec = waitUs % 1000000;
-    return select(socket + 1, nullptr, &writable, nullptr, &timeout);
-}
+constexpr size_t maxSockets = 6;
+struct AssetRequest {
+    httpd_req_t* request;
+    const char* path;
+    bool gzip;
+};
 
-enum class FrameWrite { Sent, Skipped, Failed };
-
-FrameWrite writeFrame(int socket, msghdr& message, int flags, size_t size, int64_t timeoutUs,
-                      bool skipIfBusy = false) {
-    size_t written = 0;
-    const int64_t deadline = esp_timer_get_time() + timeoutUs;
-    while (written < size && esp_timer_get_time() < deadline) {
-        const auto sent = ::sendmsg(socket, &message, flags | MSG_DONTWAIT);
-        if (sent > 0) {
-            written += static_cast<size_t>(sent);
-            // Advance past the accepted bytes, including any WebSocket header bytes.
-            size_t remaining = static_cast<size_t>(sent);
-            while (message.msg_iovlen && remaining >= message.msg_iov->iov_len) {
-                remaining -= message.msg_iov->iov_len;
-                ++message.msg_iov;
-                --message.msg_iovlen;
-            }
-            if (message.msg_iovlen) {
-                auto& part = *message.msg_iov;
-                part.iov_base = static_cast<char*>(part.iov_base) + remaining;
-                part.iov_len -= remaining;
-            }
-            continue;
-        }
-        if (sent == 0) {
-            Serial.println("WebSocket: socket closed during write");
-            return FrameWrite::Failed;
-        }
-
-        const int error = errno;
-        if (error == EINTR) continue;
-        if (error != EAGAIN && error != EWOULDBLOCK) {
-            Serial.printf("WebSocket: socket write failed (errno %d)\n", error);
-            return FrameWrite::Failed;
-        }
-        if (skipIfBusy && written == 0) return FrameWrite::Skipped;
-        const int64_t waitUs = deadline - esp_timer_get_time();
-        if (waitUs <= 0) break;
-        const int ready = waitWritable(socket, waitUs);
-        if (ready == 0) break;
-        if (ready < 0 && errno != EINTR) {
-            Serial.printf("WebSocket: socket wait failed (errno %d)\n", errno);
-            return FrameWrite::Failed;
-        }
-    }
-    if (written == size) return FrameWrite::Sent;
-    if (skipIfBusy && written == 0) return FrameWrite::Skipped;
-    Serial.printf("WebSocket: send timed out after %u of %u bytes\n",
-                  static_cast<unsigned>(written), static_cast<unsigned>(size));
-    return FrameWrite::Failed;
-}
-
-int sendWebSocketBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
-    // IDF checks only for a negative result. A short write also invalidates the frame.
-    iovec part{const_cast<char*>(data), size};
-    msghdr message{};
-    message.msg_iov = &part;
-    message.msg_iovlen = 1;
-    return writeFrame(socket, message, flags, size, 500000) == FrameWrite::Sent ?
-        static_cast<int>(size) : HTTPD_SOCK_ERR_FAIL;
-}
-
-int sendHttpBytes(httpd_handle_t, int socket, const char* data, size_t size, int flags) {
-    const auto sent = ::send(socket, data, size, flags);
-    if (sent > 0) return static_cast<int>(sent);
-    if (sent == 0) return HTTPD_SOCK_ERR_FAIL;
-    const int error = errno;
-    Serial.printf("HTTP: socket write failed (errno %d, requested %u bytes)\n",
-                  error, static_cast<unsigned>(size));
-    if (error == EAGAIN || error == EWOULDBLOCK || error == EINTR || error == ETIMEDOUT) {
-        return HTTPD_SOCK_ERR_TIMEOUT;
-    }
-    return HTTPD_SOCK_ERR_FAIL;
+int writable(int socket) {
+    fd_set ready;
+    FD_ZERO(&ready);
+    FD_SET(socket, &ready);
+    timeval immediate{};
+    return select(socket + 1, nullptr, &ready, nullptr, &immediate);
 }
 
 bool acceptsGzip(httpd_req_t* req) {
@@ -249,28 +183,6 @@ bool acceptsGzip(httpd_req_t* req) {
         encodings.remove_prefix(comma + 1);
     }
     return false;
-}
-
-FrameWrite sendTextFrame(int socket, const char* data, size_t size, int64_t timeoutUs, bool skipIfBusy) {
-    // Send the unmasked server header and text together whenever the TCP buffer has room.
-    uint8_t header[10]{0x81};
-    size_t headerSize = 2;
-    if (size < 126) {
-        header[1] = static_cast<uint8_t>(size);
-    } else {
-        const size_t lengthBytes = size <= UINT16_MAX ? 2 : 8;
-        header[1] = lengthBytes == 2 ? 126 : 127;
-        headerSize += lengthBytes;
-        const uint64_t length = size;
-        for (size_t i = 0; i < lengthBytes; ++i) {
-            header[headerSize - 1 - i] = static_cast<uint8_t>(length >> (8 * i));
-        }
-    }
-    iovec parts[]{{header, headerSize}, {const_cast<char*>(data), size}};
-    msghdr message{};
-    message.msg_iov = parts;
-    message.msg_iovlen = 2;
-    return writeFrame(socket, message, 0, headerSize + size, timeoutUs, skipIfBusy);
 }
 
 int stringIndex(cJSON* table, const char* value) {
@@ -481,8 +393,21 @@ bool WebService::begin() {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.core_id = board::networkCore;
     config.uri_match_fn = httpd_uri_match_wildcard;
+    config.open_fn = [](httpd_handle_t, int fd) -> esp_err_t {
+        Serial.printf("TCP: open fd=%d\n", fd);
+        return ESP_OK;
+    };
     config.stack_size = 8192;
-    config.max_open_sockets = 6;
+    config.max_open_sockets = maxSockets;
+    config.keep_alive_enable = true;
+    config.keep_alive_idle = 5;
+    config.keep_alive_interval = 2;
+    config.keep_alive_count = 3;
+    // The review's slot-pressure experiment. Refresh active WebSockets on
+    // outbound progress, including clients which do not send telemetry ACKs.
+    config.lru_purge_enable = SEGWAY_TEST_LRU;
+    Serial.printf("HTTP: sockets=%u LRU=%d TCP keepalive=5/2/3\n",
+                  unsigned(maxSockets), int(config.lru_purge_enable));
     config.recv_wait_timeout = 1;
     config.send_wait_timeout = 3;
     const esp_err_t error = httpd_start(&server_, &config);
@@ -497,6 +422,8 @@ bool WebService::begin() {
     ws.handler = websocket;
     ws.user_ctx = this;
     ws.is_websocket = true;
+    // Automatic PONG writes could split a partially sent text frame.
+    ws.handle_ws_control_frames = true;
     httpd_uri_t assets{};
     assets.uri = "/*";
     assets.method = HTTP_GET;
@@ -521,7 +448,7 @@ esp_err_t WebService::serve(httpd_req_t* req) {
     const std::string_view uri = req->uri;
     auto path = uri.substr(0, uri.find('?'));
     if (path == "/") path = "/index.html";
-    const auto& web = *static_cast<WebService*>(req->user_ctx);
+    auto& web = *static_cast<WebService*>(req->user_ctx);
     for (const auto& asset : assets) {
         if (path != asset.path) continue;
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -529,44 +456,70 @@ esp_err_t WebService::serve(httpd_req_t* req) {
             httpd_resp_set_status(req, "503 Service Unavailable");
             return httpd_resp_sendstr(req, "Dashboard missing or outdated. Upload the matching LittleFS image, then reload this page.");
         }
-        fs::File file;
-        if (acceptsGzip(req)) {
-            char compressedPath[32];
-            snprintf(compressedPath, sizeof compressedPath, "%s.gz", asset.path);
-            file = LittleFS.open(compressedPath);
-        }
-        const bool compressed = static_cast<bool>(file);
-        if (!file) file = LittleFS.open(asset.path);
-        if (!file) {
-            httpd_resp_set_status(req, "503 Service Unavailable");
-            return httpd_resp_sendstr(req, "Web files missing. Run pio run -t uploadfs.");
+        if (!web.assets_) {
+            web.assets_ = xQueueCreate(maxSockets, sizeof(AssetRequest));
+            if (!web.assets_) return ESP_FAIL;
+            if (xTaskCreatePinnedToCore(sendAssets, "segway-assets", 6144, web.assets_, 2,
+                                        nullptr, board::networkCore) != pdPASS) {
+                vQueueDelete(web.assets_);
+                web.assets_ = nullptr;
+                return ESP_FAIL;
+            }
         }
         httpd_resp_set_type(req, asset.type);
         httpd_resp_set_hdr(req, "Vary", "Accept-Encoding");
-        httpd_resp_set_hdr(req, "Connection", "close");
         httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
         httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; connect-src 'self' ws://192.168.4.1; style-src 'self' 'unsafe-inline'");
-        const size_t size = file.size();
-        std::unique_ptr<char[]> content(new (std::nothrow) char[size]);
-        if (!content || file.readBytes(content.get(), size) != size) {
-            Serial.printf("HTTP: could not read %s (%u bytes)\n", asset.path, static_cast<unsigned>(size));
-            httpd_resp_set_status(req, "503 Service Unavailable");
-            httpd_resp_set_type(req, "text/plain; charset=utf-8");
-            return httpd_resp_sendstr(req, "Could not read the dashboard file.");
-        }
-        if (compressed) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-        const int socket = httpd_req_to_sockfd(req);
-        if (httpd_sess_set_send_override(req->handle, socket, sendHttpBytes) != ESP_OK) return ESP_FAIL;
-        const esp_err_t sent = httpd_resp_send(req, content.get(), size);
-        if (sent != ESP_OK) {
-            Serial.printf("HTTP: send failed for %s (result 0x%x, body %u bytes)\n",
-                          asset.path, static_cast<unsigned>(sent), static_cast<unsigned>(size));
-            return ESP_FAIL;
-        }
-        httpd_sess_trigger_close(req->handle, socket);
-        return ESP_OK;
+        AssetRequest job{nullptr, asset.path, acceptsGzip(req)};
+        if (httpd_req_async_handler_begin(req, &job.request) != ESP_OK) return ESP_FAIL;
+        if (xQueueSend(web.assets_, &job, 0) == pdTRUE) return ESP_OK;
+        httpd_req_async_handler_complete(job.request);
+        return ESP_FAIL;
     }
     return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
+}
+
+// The async request owns the socket until completion. A slow file transfer
+// cannot block the HTTP task from upgrading a socket or receiving commands.
+void WebService::sendAssets(void* queue) {
+    AssetRequest job{};
+    char chunk[1024];
+    while (xQueueReceive(static_cast<QueueHandle_t>(queue), &job, portMAX_DELAY) == pdTRUE) {
+        auto* req = job.request;
+        fs::File file;
+        if (job.gzip) {
+            char path[32];
+            snprintf(path, sizeof path, "%s.gz", job.path);
+            file = LittleFS.open(path);
+            if (file) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+        }
+        if (!file) file = LittleFS.open(job.path);
+        esp_err_t result = ESP_OK;
+        if (!file) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            httpd_resp_set_type(req, "text/plain; charset=utf-8");
+            result = httpd_resp_sendstr(req, "Web files missing. Run pio run -t uploadfs.");
+        } else {
+            size_t remaining = file.size();
+            while (remaining && result == ESP_OK) {
+                const size_t n = file.read(reinterpret_cast<uint8_t*>(chunk), std::min(sizeof chunk, remaining));
+                if (!n || n > remaining) {
+                    result = ESP_FAIL;
+                    break;
+                }
+                result = httpd_resp_send_chunk(req, chunk, n);
+                remaining -= n;
+            }
+            if (result == ESP_OK) result = httpd_resp_send_chunk(req, nullptr, 0);
+        }
+        if (result != ESP_OK) {
+            Serial.printf("HTTP: %s transfer failed (0x%x)\n", job.path, unsigned(result));
+            // Abort the incomplete response before returning the socket to httpd.
+            shutdown(httpd_req_to_sockfd(req), SHUT_RDWR);
+        }
+        httpd_req_async_handler_complete(req);
+    }
+    vTaskDelete(nullptr);
 }
 
 void WebService::freeSession(void* data) {
@@ -585,17 +538,13 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
             Serial.printf("WebSocket: fd=%d rejected (origin)\n", socket);
             return ESP_FAIL;
         }
-        if (httpd_sess_set_send_override(req->handle, socket, sendWebSocketBytes) != ESP_OK) {
-            Serial.printf("WebSocket: fd=%d rejected (send override)\n", socket);
-            return ESP_FAIL;
-        }
         const int noDelay = 1;
         if (setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof noDelay) != 0) {
             Serial.printf("WebSocket: could not enable TCP_NODELAY (errno %d)\n", errno);
         }
         uint32_t token = ++web.clientSequence_;
         if (!token) token = ++web.clientSequence_;
-        auto* session = new (std::nothrow) Session{&web, token};
+        auto* session = new (std::nothrow) Session{&web, token, socket};
         if (!session || !web.app_.connect(token)) {
             Serial.printf("WebSocket: fd=%d rejected (%s)\n", socket,
                           session ? "all client slots in use" : "out of memory");
@@ -613,57 +562,103 @@ esp_err_t WebService::websocket(httpd_req_t* req) {
         req->free_ctx = freeSession;
         char hello[80];
         const int bytes = snprintf(hello, sizeof hello, "{\"type\":\"hello\",\"client\":%lu}", (unsigned long)token);
-        return web.send(socket, hello, bytes) ? ESP_OK : ESP_FAIL;
+        if (web.send(*session, hello, bytes)) return ESP_OK;
+        Serial.printf("WebSocket: fd=%d rejected (hello failed)\n", socket);
+        // The handler return value is the sole close path for a failed hello.
+        return ESP_FAIL;
     }
     auto* session = static_cast<Session*>(req->sess_ctx);
-    if (!session) return ESP_FAIL;
-    httpd_ws_frame_t frame{};
-    if (httpd_ws_recv_frame(req, &frame, 0) != ESP_OK || frame.type != HTTPD_WS_TYPE_TEXT ||
-        !frame.final || frame.len > 2048 || !frame.len) return ESP_FAIL;
-
+    if (!session || session->closing) return ESP_FAIL;
     char buffer[2049];
+    httpd_ws_frame_t frame{};
     frame.payload = reinterpret_cast<uint8_t*>(buffer);
-    if (httpd_ws_recv_frame(req, &frame, sizeof buffer - 1) != ESP_OK) return ESP_FAIL;
-    buffer[frame.len] = '\0';
-    return web.receive(req, *session, buffer, frame.len);
-}
-
-bool WebService::send(int socket, const char* data, size_t size, int64_t timeoutUs, bool skipIfBusy) {
-    const auto result = sendTextFrame(socket, data, size, timeoutUs, skipIfBusy);
-    if (result == FrameWrite::Skipped) ++busySkips_;
-    if (result == FrameWrite::Failed) {
-        ++sendFailures_;
-        shutdown(socket, SHUT_RDWR);
-        httpd_sess_trigger_close(server_, socket);
+    if (httpd_ws_recv_frame(req, &frame, sizeof buffer - 1) != ESP_OK || !frame.final) return ESP_FAIL;
+    if (frame.type != HTTPD_WS_TYPE_TEXT) {
+        if (frame.len > 125) return ESP_FAIL;
+        if (frame.type == HTTPD_WS_TYPE_PONG) return ESP_OK;
+        if (frame.type == HTTPD_WS_TYPE_PING) {
+            return web.send(*session, buffer, frame.len, HTTPD_WS_TYPE_PONG) ? ESP_OK : ESP_FAIL;
+        }
+        if (frame.type == HTTPD_WS_TYPE_CLOSE && session->output.empty()) {
+            web.send(*session, nullptr, 0, HTTPD_WS_TYPE_CLOSE);
+        }
+        return ESP_FAIL;
     }
-    return result == FrameWrite::Sent;
+    if (!frame.len) return ESP_FAIL;
+    buffer[frame.len] = '\0';
+    return web.receive(*session, buffer, frame.len);
 }
 
-bool WebService::ack(int socket, uint32_t id, bool ok, const char* message) {
+bool WebService::flush(Session& session) {
+    auto& out = session.output;
+    if (out.empty()) return true;
+    const int fd = session.socket;
+    if (out.stalled(esp_timer_get_time())) {
+        Serial.printf("WebSocket: fd=%d stalled, %u bytes left\n", fd, unsigned(out.remaining()));
+        ++sendFailures_;
+        return false;
+    }
+    const int ready = writable(fd);
+    if (!ready) return true;
+    const auto sent = ready > 0 ? ::send(fd, out.data(), out.remaining(), MSG_DONTWAIT) : -1;
+    if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return true;
+    if (sent <= 0) {
+        Serial.printf("WebSocket: fd=%d write failed (errno %d)\n", fd, sent ? errno : 0);
+        ++sendFailures_;
+        return false;
+    }
+    const uint64_t now = esp_timer_get_time();
+    httpd_sess_update_lru_counter(server_, fd);
+    if (out.advance(sent, now) && session.sendingTelemetry) {
+        session.sendingTelemetry = false;
+        session.awaitingTelemetry = session.paced;
+        session.telemetrySentUs = now;
+    }
+    return true;
+}
+
+bool WebService::send(Session& session, const char* data, size_t size, uint8_t opcode) {
+    const bool idle = session.output.empty();
+    if (!session.output.push(opcode, data, size, esp_timer_get_time())) {
+        Serial.printf("WebSocket: fd=%d cannot queue %u bytes\n", session.socket, unsigned(size));
+        ++sendFailures_;
+        return false;
+    }
+    return !idle || flush(session);
+}
+
+bool WebService::ack(Session& session, uint32_t id, bool ok, const char* message) {
     const auto msg = jsonObject();
     cJSON_AddStringToObject(msg.get(), "type", "ack");
     cJSON_AddNumberToObject(msg.get(), "id", id);
     cJSON_AddBoolToObject(msg.get(), "ok", ok);
     cJSON_AddStringToObject(msg.get(), "message", message);
     const auto payload = print(msg.get());
-    return payload && send(socket, payload.get(), std::strlen(payload.get()));
+    return payload && send(session, payload.get(), std::strlen(payload.get()));
 }
 
-esp_err_t WebService::receive(httpd_req_t* req, Session& session, const char* data, size_t len) {
+esp_err_t WebService::receive(Session& session, const char* data, size_t len) {
     const Json msg(cJSON_ParseWithLengthOpts(data, len + 1, nullptr, true), cJSON_Delete);
     const auto* command = cJSON_GetStringValue(field(msg.get(), "type"));
     if (!command) return ESP_FAIL;
     const auto is = [&](const char* value) { return std::strcmp(command, value) == 0; };
+    if (is("configRequest")) {
+        session.needsConfig = true;
+        return ESP_OK;
+    }
     if (is("telemetryAck")) {
         const auto* seq = field(msg.get(), "seq");
         if (session.awaitingTelemetry && cJSON_IsNumber(seq) &&
             cJSON_GetNumberValue(seq) == session.telemetrySequence) {
+            if (!session.firstAckLogged) {
+                Serial.printf("WebSocket: fd=%d first telemetry acknowledged\n", session.socket);
+                session.firstAckLogged = true;
+            }
             session.awaitingTelemetry = false;
         }
         return ESP_OK;
     }
     const uint32_t client = session.token;
-    const int socket = httpd_req_to_sockfd(req);
     const double rawId = cJSON_GetNumberValue(field(msg.get(), "id"));
     const uint32_t id = rawId >= 1 && rawId <= UINT32_MAX && rawId == std::floor(rawId) ?
         static_cast<uint32_t>(rawId) : 0;
@@ -678,10 +673,10 @@ esp_err_t WebService::receive(httpd_req_t* req, Session& session, const char* da
     }
     if (is("stop") || is("estop")) {
         app_.stop(is("estop"));
-        return ack(socket, id, true, "Stop requested") ? ESP_OK : ESP_FAIL;
+        return ack(session, id, true, "Stop requested") ? ESP_OK : ESP_FAIL;
     }
     const auto reject = [&](const char* reason) {
-        return ack(socket, id, false, reason) ? ESP_OK : ESP_FAIL;
+        return ack(session, id, false, reason) ? ESP_OK : ESP_FAIL;
     };
     if (!id) return reject("Missing request ID");
     if (pending_.id) return reject("Another command is in progress");
@@ -716,6 +711,13 @@ esp_err_t WebService::receive(httpd_req_t* req, Session& session, const char* da
 
 void WebService::poll() {
     if (!server_) return;
+    // Keep flash writes out of the httpd work callback. Only one settings
+    // request can be pending. The atomic state hands the snapshot to poll().
+    if (saveState_.load() == SaveState::Requested) {
+        const bool ok = store_.save(toSave_);
+        app_.finishSave();
+        saveState_.store(ok ? SaveState::Saved : SaveState::Failed);
+    }
     const uint64_t now = esp_timer_get_time();
     if (now >= nextWifiSampleUs_) {
         nextWifiSampleUs_ = now + 1000000;
@@ -734,7 +736,17 @@ void WebService::poll() {
 
 void WebService::work(void* self) {
     auto& web = *static_cast<WebService*>(self);
+    const uint64_t start = esp_timer_get_time();
     web.broadcast();
+    const uint64_t now = esp_timer_get_time();
+    web.maxWorkUs_ = std::max(web.maxWorkUs_, uint32_t(now - start));
+    if (now >= web.nextReportUs_) {
+        web.nextReportUs_ = now + 1000000;
+        Serial.printf("HTTP: clients=%u/%u peak=%u max_work_us=%u\n",
+                      unsigned(web.clientCount_), unsigned(maxSockets),
+                      unsigned(web.peakClients_), unsigned(web.maxWorkUs_));
+        web.maxWorkUs_ = web.peakClients_ = 0;
+    }
     web.workQueued_ = false;
 }
 
@@ -745,18 +757,31 @@ void WebService::broadcast() {
     uint32_t recipient = 0;
     if (pending_.id && state.receipt.id == pending_.id) {
         receipt = state.receipt;
-        recipient = pending_.client;
         if (pending_.save && receipt.ok) {
-            const bool saved = store_.save(state.settings);
-            receipt = {receipt.id, saved ? "Saved to ESP32" : "Flash write failed", saved};
-            app_.finishSave();
+            const auto save = saveState_.load();
+            if (save == SaveState::Idle) {
+                toSave_ = state.settings;
+                saveState_.store(SaveState::Requested);
+                receipt.id = 0;
+            } else if (save == SaveState::Requested) {
+                receipt.id = 0;
+            } else {
+                const bool saved = save == SaveState::Saved;
+                receipt = {receipt.id, saved ? "Saved to ESP32" : "Flash write failed", saved};
+                saveState_.store(SaveState::Idle);
+            }
         }
-        pending_ = {};
+        if (receipt.id) {
+            recipient = pending_.client;
+            pending_ = {};
+        }
     }
 
-    size_t count = 6;
-    int sockets[6];
+    size_t count = maxSockets;
+    int sockets[maxSockets];
     if (httpd_get_client_list(server_, &count, sockets) != ESP_OK) return;
+    clientCount_ = count;
+    peakClients_ = std::max(peakClients_, clientCount_);
     const uint64_t now = esp_timer_get_time();
     const uint64_t period = 1000000u / state.settings.telemetryHz;
     const uint64_t slots = lastSlot_ ? (now - lastSlot_) / period : 1;
@@ -771,20 +796,37 @@ void WebService::broadcast() {
         const int socket = sockets[i];
         if (httpd_ws_get_fd_info(server_, socket) != HTTPD_WS_CLIENT_WEBSOCKET) continue;
         auto* session = static_cast<Session*>(httpd_sess_get_ctx(server_, socket));
-        if (!session) continue;
-        if (session->schemaRevision != t.revision) {
+        if (!session || session->closing) continue;
+        // Outside a request handler only shut down the failed socket. httpd
+        // then owns cleanup on EOF, with no deferred close against a reused fd.
+        const auto abortSession = [&] {
+            session->closing = true;
+            shutdown(socket, SHUT_RDWR);
+        };
+        if (!flush(*session)) {
+            abortSession();
+            continue;
+        }
+        if (session->output.empty() && (session->needsConfig || session->schemaRevision != t.revision)) {
             auto& payload = session->compact ? compactConfig : config;
             if (!payload) payload = schema(state, bootId_, resetReason_, session->compact);
-            if (!payload || !send(socket, payload.get(), std::strlen(payload.get()), 1500000)) continue;
+            if (!payload || !send(*session, payload.get(), std::strlen(payload.get()))) {
+                abortSession();
+                continue;
+            }
             session->schemaRevision = t.revision;
+            session->needsConfig = false;
         }
-        if (recipient == session->token && !ack(socket, receipt.id, receipt.ok, receipt.message)) continue;
+        if (recipient == session->token && !ack(*session, receipt.id, receipt.ok, receipt.message)) {
+            abortSession();
+            continue;
+        }
         if (!slots) continue;
-        if (session->awaitingTelemetry && now - session->telemetrySentUs >= telemetryAckTimeoutUs) {
+        if (session->awaitingTelemetry && now >= session->telemetrySentUs + telemetryAckTimeoutUs) {
             session->awaitingTelemetry = false;
         }
-        // Check before writing the header so a skipped sample never leaves a partial frame.
-        if (session->awaitingTelemetry || waitWritable(socket, 0) == 0) {
+        // Never build a backlog of samples or interleave them with a partial frame.
+        if (!session->output.empty() || session->awaitingTelemetry || writable(socket) == 0) {
             ++busySkips_;
             continue;
         }
@@ -794,12 +836,10 @@ void WebService::broadcast() {
             sample = telemetry(state, sequence_, dropped_, telemetryHz_, sendFailures_, busySkips_,
                                weakestStationRssi_.load());
         }
-        // A telemetry frame that has started must finish or the WebSocket framing is lost.
-        // Keep this wait short so the HTTP task can service commands and other clients.
-        if (sample && send(socket, sample.get(), std::strlen(sample.get()), 25000, true) && session->paced) {
+        if (sample) {
+            session->sendingTelemetry = true;
             session->telemetrySequence = sequence_;
-            session->telemetrySentUs = now;
-            session->awaitingTelemetry = true;
+            if (!send(*session, sample.get(), std::strlen(sample.get()))) abortSession();
         }
     }
     if (slots && !sample) lastBroadcast_ = 0;

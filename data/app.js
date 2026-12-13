@@ -138,6 +138,7 @@ function reconnect(ws) {
 
 function connect() {
   const ws = new WebSocket("ws://" + location.host + "/ws?compact=1&paced=1");
+  let nextConfigRequest = 0;
   socket = ws;
   lastTelemetry = performance.now();
   telemetryDelayed = false;
@@ -153,12 +154,23 @@ function connect() {
     if (frame.type === "hello") {
       client = frame.client;
       online(true);
-    } else if (frame.type === "config") applySchema(frame);
-    else if (frame.type === "telemetry" && connected && frame.rev === config?.revision) {
-      displayFrame(frame);
+    } else if (frame.type === "config") {
+      applySchema(frame);
+      nextConfigRequest = 0;
+    } else if (frame.type === "telemetry") {
+      // Acknowledge receipt even when the schema is stale or rendering fails.
       send({type: "telemetryAck", seq: frame.seq});
-    }
-    else if (frame.type === "ack") {
+      if (!connected) return;
+      if (frame.rev !== config?.revision) {
+        const now = performance.now();
+        if (now >= nextConfigRequest) {
+          send({type: "configRequest"});
+          nextConfigRequest = now + 500;
+        }
+        return;
+      }
+      displayFrame(frame);
+    } else if (frame.type === "ack") {
       if (frame.id === requestId) {
         if (frame.ok && requestForm) {
           for (const node of requestForm.querySelectorAll("[data-dirty]")) delete node.dataset.dirty;
@@ -297,7 +309,9 @@ byId("download-settings").onclick = () => download("segway-config.json",
 setInterval(() => {
   if (!socket) return;
   const age = performance.now() - lastTelemetry;
-  if (age > 4000) {
+  // Allow the HTTP upgrade its own deadline. Once open, detect stale readings promptly.
+  const timeout = socket.readyState === WebSocket.CONNECTING ? 10000 : 4000;
+  if (age > timeout) {
     const ws = socket;
     reconnect(ws);
     ws.close();
