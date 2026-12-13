@@ -229,7 +229,7 @@ bool Application::apply(const Settings& next) {
     const bool changed = candidate != pid_;
     auto* driver = next.controller == ControllerKind::Simulation ? &simulated_ : &physical_;
     if (changed && !candidate->begin()) return false;
-    if (!mode_.armed() && !driver->configure(next.motor)) return false;
+    if (!mode_.armed() && !driver->configure(next.motor, next.motorRampMs)) return false;
     PIDConfig effective = next.pid();
     effective.outputLimit = std::min(effective.outputLimit, driver->commandLimit());
     if (!candidate->configure(effective)) {
@@ -534,7 +534,10 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
     const float requestedLean = speedMode ? target.lean :
         BalanceController::manualLean(settings_.motion, drive.forward);
     const auto pidStart = esp_timer_get_time();
-    const auto result = balance_.update(*pid_, in, settings_.motion, requestedLean, dt);
+    const bool autonomous = mode_.state() == OperatingState::Balancing &&
+                            settings_.controller == ControllerKind::Digital;
+    const auto result = balance_.update(*pid_, in, settings_.motion, requestedLean, dt,
+                                        autonomous ? settings_.fallBoostPct : 0);
     sample_[PidUs] = esp_timer_get_time() - pidStart;
     const float correctionLimit = std::min(settings_.pid().outputLimit, motor_->commandLimit());
     sample_[CorrectionLimit] = correctionLimit;
@@ -595,6 +598,7 @@ void Application::collect(const ImuSample& raw, const Inclination& tilt, const P
     const auto p = pid_->telemetry();
     sample_.pidTerms = p.terms;
     sample_[P] = p.p;
+    sample_[FallBoost] = p.fallBoost;
     sample_[I] = p.i;
     sample_[D] = p.d;
     sample_[Integral] = p.integral;

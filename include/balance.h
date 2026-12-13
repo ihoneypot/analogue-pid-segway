@@ -77,7 +77,8 @@ struct MotorCorrection { float balance = 0, steering = 0; };
 class BalanceController {
 public:
     static float manualLean(const MotionConfig&, float forward);
-    PIDResult update(IPIDController&, PIDInput&, const MotionConfig&, float requestedLean, float dt);
+    PIDResult update(IPIDController&, PIDInput&, const MotionConfig&, float requestedLean, float dt,
+                     int fallBoostPct = 0);
     MotorCorrection drive(IMotorDriver&, const MotionConfig&, const DriveCommand&, const PIDResult&);
     float driveOffset() const { return driveOffset_; }
     void reset(float angle = 0) { neutral_ = angle; driveOffset_ = 0; }

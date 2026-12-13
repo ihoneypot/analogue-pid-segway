@@ -41,7 +41,7 @@ Check the purchased JGB37-520 variant's rated voltage, gearbox ratio and stall c
 
 Set MPU6050 AD0 low for I²C address `0x68`. Verify SDA and SCL idle at 3.3 V. Add pull-ups to 3.3 V if the breakout lacks them. [MPU6050 register map](https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Register-Map.pdf)
 
-PWM defaults to 4 kHz on one direction input per motor. While driving, the enable stays high and the other direction input stays low. Between pulses both inputs are low, which brakes the motor and lets winding current recirculate. Both enables go low on disarm, emergency stop or tilt shutdown. Set each minimum duty to the measured duty that starts that motor on the bench. With a minimum configured, tiny commands leave the motor coasting. On a small start or reversal the extra duty increases over up to 60 ms. Larger commands receive the normal compensated duty immediately. [Calibration and bench checks](bringup.md)
+PWM defaults to 4 kHz on one direction input per motor. While driving, the enable stays high and the other direction input stays low. Between pulses both inputs are low, which brakes the motor and lets winding current recirculate. Both enables go low on disarm, emergency stop or tilt shutdown. Set each minimum duty to the measured duty that starts that motor on the bench. With a minimum configured, tiny commands leave the motor coasting. On a small start or reversal the extra duty builds over the **Motor compensation ramp** interval (15 ms by default). Larger commands receive the normal compensated duty immediately. [Calibration and bench checks](bringup.md)
 
 ## DevKit pins for the analogue PID
 

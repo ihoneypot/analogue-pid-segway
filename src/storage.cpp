@@ -4,7 +4,7 @@
 
 namespace {
 struct Record {
-    uint32_t schema = 8;
+    uint32_t schema = 9;
     Settings settings;
 };
 struct MotionV1 { float trim, driveAngle, steering, setpointSlew; int balanceSign; };
@@ -64,14 +64,15 @@ bool SettingsStore::load(Settings& out) const {
     if (!nvs.begin(storeName, true)) return false;
     const auto length = nvs.getBytesLength(settingsKey);
     Settings settings;
-    // Read the matching prefix. Appended controls retain their default-off
-    // initializers when loading a record made before they existed.
+    // Load the matching prefix and keep defaults for newly appended controls.
     constexpr auto schema6 = offsetof(Record, settings) + offsetof(Settings, speed);
     constexpr auto schema7 = offsetof(Record, settings) + offsetof(Settings, hold);
-    if (length == schema6 || length == schema7) {
+    constexpr auto schema8 = offsetof(Record, settings) + offsetof(Settings, motorRampMs);
+    if (length == schema6 || length == schema7 || length == schema8) {
         Record record{};
+        const uint32_t expected = length == schema6 ? 6u : length == schema7 ? 7u : 8u;
         if (nvs.getBytes(settingsKey, &record, length) != length ||
-            record.schema != (length == schema6 ? 6u : 7u)) return false;
+            record.schema != expected) return false;
         settings = record.settings;
     } else if (length == sizeof(Record)) {
         Record record;

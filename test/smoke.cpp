@@ -10,7 +10,7 @@ namespace {
 class TestMotor final : public IMotorDriver {
 public:
     bool begin() override { return true; }
-    bool configure(const MotorConfig&) override { return true; }
+    bool configure(const MotorConfig&, int) override { return true; }
     void setOutputs(float left, float right) override {
         sample.command[0] = left;
         sample.command[1] = right;
@@ -101,8 +101,10 @@ void softBreakaway() {
     MotorChannelConfig c{1, .2f, .65f, false};
     assert(compensatedDuty(c, .03f, false, 0) == 0);
     const float first = compensatedDuty(c, .047f, false, 0);
-    const float middle = compensatedDuty(c, .047f, true, 30000);
-    const float held = compensatedDuty(c, .047f, true, 60000);
+    const float middle = compensatedDuty(c, .047f, true, 7500);
+    const float held = compensatedDuty(c, .047f, true, 15000);
+    assert(compensatedDuty(c, .047f, true, 30000, 60) == middle);
+    assert(compensatedDuty(c, .047f, true, 60000, 60) == held);
     assert(.047f <= first && first < .08f && first < middle && middle < held);
     assert(held > .20f && held < .22f);
     assert(compensatedDuty(c, .047f, false, 90000) == first);
@@ -115,6 +117,51 @@ void softBreakaway() {
             const float duty = compensatedDuty(c, m, true, 30000);
             assert(std::isfinite(duty) && duty >= 0 && duty <= c.maximum);
         }
+    }
+}
+
+void fallingTilt() {
+    Settings s;
+    assert(s.motorRampMs == 15 && s.fallBoostPct == 15 && validSettings(s));
+    s.motorRampMs = 0;
+    assert(!validSettings(s));
+    s.motorRampMs = 60;
+    s.fallBoostPct = 26;
+    assert(!validSettings(s));
+    s.fallBoostPct = 0;
+    assert(validSettings(s));
+
+    DigitalPIDController pid;
+    PIDConfig config;
+    config.kp = .07f;
+    config.d = false;
+    config.outputLimit = .60f;
+    assert(pid.begin() && pid.configure(config));
+    pid.setEnabled(true);
+    BalanceController balance;
+    MotionConfig motion;
+    motion.trim = 1;
+    for (float sign : {-1.f, 1.f}) {
+        balance.reset(motion.trim);
+        PIDInput in{0, motion.trim + sign, sign * 12, 0, true};
+        const auto falling = balance.update(pid, in, motion, 0, .005f, 15);
+        assert(std::abs(falling.output + sign * .0805f) < 1e-6f);
+        assert(std::abs(pid.telemetry().fallBoost + sign * .0105f) < 1e-6f);
+        balance.update(pid, in, motion, 0, .005f, 0);
+        assert(pid.telemetry().fallBoost == 0);
+        in.rate = -sign * 12;
+        balance.update(pid, in, motion, 0, .005f, 15);
+        assert(pid.telemetry().fallBoost == 0);
+        in.rate = sign;
+        balance.update(pid, in, motion, 0, .005f, 15);
+        assert(pid.telemetry().fallBoost == 0);
+        in.rate = sign * 12;
+        balance.update(pid, in, motion, sign * 2, .1f, 15);
+        assert(pid.telemetry().fallBoost == 0); // moving toward the speed target
+        in.angle = motion.trim + sign * 8;
+        const auto limited = balance.update(pid, in, motion, 0, .1f, 15);
+        assert(pid.telemetry().fallBoost == -sign * .05f);
+        assert(limited.saturated && limited.output == -sign * .60f);
     }
 }
 
@@ -228,6 +275,7 @@ int main() {
     speedFeedback();
     positionHold();
     softBreakaway();
+    fallingTilt();
     telemetrySendRate();
     partialWebSocketWrites();
     autonomousBalance();

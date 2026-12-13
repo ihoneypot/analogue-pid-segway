@@ -9,6 +9,7 @@ struct PIDInput {
     float setpoint = 0, angle = 0, rate = 0;
     uint64_t timestampUs = 0;
     bool valid = false;
+    float fallBoostFraction = 0;
 };
 
 struct PIDResult {
@@ -19,6 +20,7 @@ struct PIDTelemetry {
     PIDInput input{};
     PIDResult result{};
     float p = NAN, i = NAN, d = NAN, raw = NAN, integral = NAN, derivative = NAN;
+    float fallBoost = NAN;
     float dac[2]{NAN, NAN}, adcVolts = NAN, analogOutput = NAN, wiper[3]{NAN, NAN, NAN};
     std::array<float, 11> taps;
     Source terms = Source::Unavailable;
@@ -57,7 +59,7 @@ class IMotorDriver {
 public:
     virtual ~IMotorDriver() = default;
     virtual bool begin() = 0;
-    virtual bool configure(const MotorConfig&) = 0;
+    virtual bool configure(const MotorConfig&, int motorRampMs) = 0;
     virtual void setOutputs(float left, float right) = 0;
     virtual void setEnabled(bool enable) = 0;
     virtual void stop() = 0;

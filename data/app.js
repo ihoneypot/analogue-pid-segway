@@ -33,6 +33,8 @@ function applySchema(schema) {
   buildForm("sample-form", [["", sampleFields]], settings);
   buildForm("system-form", systemFields, settings, spec => {
     if (spec.key === "lowBatteryV") return config.batteryAvailable && !sim;
+    if (spec.key === "motorRampMs") return config.motor === "L298N";
+    if (spec.key === "fallBoostPct") return !analog && !sim;
     if (/^(left|right|pwm)/.test(spec.key)) return !!(config.motorCaps & 2);
     return true;
   }, !modeChanged);

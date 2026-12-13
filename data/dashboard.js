@@ -26,8 +26,8 @@ const motionFields = [
   numeric("trim", "Neutral balancing angle (°)", -8, 8, .1),
   numeric("driveAngle", "Max driving inclination (°)", 0, 10, .1),
   numeric("steering", "Max steering (normalised)", 0, .5, .01),
-  numeric("setpointSlew", "Acceleration ramp (°/s)", 1, 120, 1),
-  numeric("returnSlew", "Deceleration ramp (°/s)", 1, 120, 1)
+  numeric("setpointSlew", "Lean ramp (°/s)", 1, 120, 1),
+  numeric("returnSlew", "Return to neutral (°/s)", 1, 120, 1)
 ];
 const sampleFields = [numeric("telemetryHz", "Telemetry rate (Hz)", 5, 50, 1)];
 const axes = [[0, "X"], [1, "Y"], [2, "Z"]];
@@ -36,8 +36,8 @@ const systemFields = [
   ["Control", [
     choice("controller", "PID backend", [[0, "Digital PID"], [1, "Analogue PID"], [2, "Simulation"]]),
     numeric("controlHz", "Control rate (Hz)", 50, 500, 1), ...sampleFields,
-    numeric("setpointSlew", "Acceleration ramp (°/s)", 1, 120, 1),
-    numeric("returnSlew", "Deceleration ramp (°/s)", 1, 120, 1),
+    numeric("setpointSlew", "Lean ramp (°/s)", 1, 120, 1),
+    numeric("returnSlew", "Return to neutral (°/s)", 1, 120, 1),
     choice("balanceSign", "Balance output polarity", signs)
   ]],
   ["IMU orientation and fusion", [
@@ -51,6 +51,8 @@ const systemFields = [
   ]],
   ["Motor driver", [
     numeric("pwmHz", "PWM frequency (Hz)", 500, 12000, 100),
+    numeric("motorRampMs", "Motor compensation ramp (ms)", 1, 120, 1),
+    numeric("fallBoostPct", "Falling tilt boost (% of P)", 0, 25, 1),
     ...["left", "right"].flatMap(side => [
       numeric(side + "Comp", side + " compensation", .25, 2, .01),
       numeric(side + "Min", side + " min duty", 0, .5, .01),

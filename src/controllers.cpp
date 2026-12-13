@@ -64,6 +64,11 @@ PIDResult DigitalPIDController::update(const PIDInput& input, float dt) {
     derivative_ += alpha * (slope - derivative_);
 
     sample_.p = config_.p ? config_.kp * error : 0;
+    // Include the extra P contribution in anti-windup and saturation.
+    if (kind_ == ControllerKind::Digital) {
+        sample_.fallBoost = limit(sample_.p * input.fallBoostFraction, .05f);
+        sample_.p += sample_.fallBoost;
+    }
     sample_.d = config_.d ? config_.kd * derivative_ : 0;
     if (retuned_ && std::isfinite(lastOutput)) {
         integral_ = limit(lastOutput - sample_.p - sample_.d, config_.integralLimit);

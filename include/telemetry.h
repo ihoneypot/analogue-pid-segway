@@ -88,7 +88,8 @@
     X(SpeedLean, "Requested speed correction", "°", "Motion feedback", Calculated) \
     X(HoldError, "Position hold error", "m", "Motion feedback", Calculated) \
     X(WheelAcceleration, "Mean wheel acceleration", "m/s²", "Motion feedback", Estimated) \
-    X(CorrectionLimit, "Effective correction limit", "1", "Motors", Calculated)
+    X(CorrectionLimit, "Effective correction limit", "1", "Motors", Calculated) \
+    X(FallBoost, "Extra P during a fall", "1", "PID internals", Calculated)
 
 enum Signal : size_t {
 #define SIGNAL_ENUM(id, label, unit, group, source) id,

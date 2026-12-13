@@ -37,7 +37,9 @@ To check the browser with no motor power, select **System → Simulation**, appl
 
 ## Wheel feedback
 
-Firmware 0.1.30 uses LittleFS dashboard 20. The complementary filter reduces accelerometer influence during motion and the L298N softens small starts and reversals. Existing encoder settings continue to provide measurements. Speed regulation and stationary position hold are separate opt-in controls in **System**. Follow the [commissioning sequence](docs/bringup.md#commissioning-the-balance-changes) to enable them in order.
+Firmware 0.1.31 uses LittleFS dashboard 21. **System → Motor driver** now exposes the L298N motor compensation ramp (15 ms) and a digital PID boost for worsening tilt (up to 15% of the proportional term by default). Both settings take effect on upgrade. Set them to 60 ms and 0% to reproduce the 0.1.30 response.
+
+The complementary filter reduces accelerometer influence during motion. Existing encoder settings continue to provide measurements. Speed regulation and stationary position hold are separate opt-in controls in **System**. Follow the [commissioning sequence](docs/bringup.md#commissioning-the-balance-changes) to enable them in order.
 
 ## Bring-up
 

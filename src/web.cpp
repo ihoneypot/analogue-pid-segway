@@ -236,7 +236,8 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason, 
         if (i == P || i == I || i == D || i == Integral || i == Derivative) {
             if (status.settings.controller == ControllerKind::Analog) source = status.sample.pidTerms;
         }
-        if (((i == LeftEncoderCount || i == RightEncoderCount ||
+        if ((i == FallBoost && status.settings.controller != ControllerKind::Digital) ||
+            ((i == LeftEncoderCount || i == RightEncoderCount ||
               i == LeftEncoderRejected || i == RightEncoderRejected) && !readingWheels) ||
             (i == HoldError && !(leftScaled && rightScaled && status.settings.hold.enabled)) ||
             ((i == TargetSpeed || i == FilteredSpeed || i == SpeedLean) &&

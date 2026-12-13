@@ -56,7 +56,7 @@ private:
 class L298PMotorDriver final : public IMotorDriver {
 public:
     bool begin() override;
-    bool configure(const MotorConfig&) override;
+    bool configure(const MotorConfig&, int) override;
     void setOutputs(float left, float right) override;
     void setEnabled(bool enable) override;
     void stop() override;
@@ -80,7 +80,7 @@ class MosfetHBridgeMotorDriver : public IMotorDriver {};
 class SimulatedMotorDriver final : public IMotorDriver {
 public:
     bool begin() override { setEnabled(false); return true; }
-    bool configure(const MotorConfig&) override { return true; }
+    bool configure(const MotorConfig&, int) override { return true; }
     void setOutputs(float left, float right) override;
     void setEnabled(bool enable) override { enabled_ = enable; stop(); }
     void stop() override { sample_ = {}; }

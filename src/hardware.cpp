@@ -69,10 +69,10 @@ bool L298PMotorDriver::begin() {
         }
         if (p.currentAdc >= 0) analogSetPinAttenuation(p.currentAdc, ADC_11db);
     }
-    return configure(config_);
+    return configure(config_, defaultMotorRampMs);
 }
 
-bool L298PMotorDriver::configure(const MotorConfig& config) {
+bool L298PMotorDriver::configure(const MotorConfig& config, int) {
     if (enabled_) return false;
     stop();
     const int pins[]{board::left.pwm, board::right.pwm};

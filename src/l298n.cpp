@@ -26,11 +26,11 @@ bool L298NMotorDriver::begin() {
     bool ok = true;
     for (const auto& channel : pins) ok &= gpioLow(channel.enable);
     for (int input : inputs) ok &= gpioLow(input);
-    return ok && configure(config_);
+    return ok && configure(config_, rampMs_);
 }
 
-bool L298NMotorDriver::configure(const MotorConfig& config) {
-    if (enabled_) return false;
+bool L298NMotorDriver::configure(const MotorConfig& config, int motorRampMs) {
+    if (enabled_ || motorRampMs < 1 || motorRampMs > 120) return false;
     stop();
     if (frequency_ == 0) {
         ledc_timer_config_t setup{};
@@ -60,7 +60,10 @@ bool L298NMotorDriver::configure(const MotorConfig& config) {
         ok &= setInputLevel(input);
     }
     for (size_t motor = 0; motor < std::size(pins); ++motor) ok &= setEnableLevel(motor);
-    if (ok) config_ = config;
+    if (ok) {
+        config_ = config;
+        rampMs_ = motorRampMs;
+    }
     return ready_ = ok;
 }
 
@@ -93,7 +96,7 @@ void L298NMotorDriver::apply(size_t motor, const MotorChannelConfig& config, flo
     const float direction = reverse ? -1 : 1;
     const bool continuing = sample_.direction[motor] == direction;
     if (!continuing) startedUs_[motor] = now;
-    const float duty = compensatedDuty(config, magnitude, continuing, now - startedUs_[motor]);
+    const float duty = compensatedDuty(config, magnitude, continuing, now - startedUs_[motor], rampMs_);
     const auto ticks = static_cast<uint32_t>(std::lround(duty * fullDuty));
     sample_.command[motor] = normalized;
     sample_.pwm[motor] = float(ticks) / fullDuty;

@@ -160,7 +160,7 @@ float BalanceController::manualLean(const MotionConfig& config, float forward) {
 }
 
 PIDResult BalanceController::update(IPIDController& pid, PIDInput& in, const MotionConfig& m,
-                                    float requestedLean, float dt) {
+                                    float requestedLean, float dt, int fallBoostPct) {
     const float requested = limit(requestedLean, m.driveAngle);
     // Brake the current lean to zero before ramping in the opposite direction.
     const float target = requested * driveOffset_ < 0 ? 0 : requested;
@@ -168,6 +168,16 @@ PIDResult BalanceController::update(IPIDController& pid, PIDInput& in, const Mot
     driveOffset_ += limit(target - driveOffset_, slew * dt);
     neutral_ += limit(m.trim - neutral_, m.returnSlew * dt);
     in.setpoint = neutral_ + driveOffset_;
+    // Only help a catch when pitch is moving away from both the physical
+    // neutral and the requested angle. Fade in across the first half degree
+    // and 2–10 degrees/s so a noisy rate near rest cannot switch the gain.
+    in.fallBoostFraction = 0;
+    const float tilt = in.angle - neutral_;
+    if (fallBoostPct > 0 && tilt * in.rate > 0 && (in.angle - in.setpoint) * in.rate > 0) {
+        const float angleWeight = std::min(1.f, std::abs(tilt) / .5f);
+        const float rateWeight = std::clamp((std::abs(in.rate) - 2.f) / 8.f, 0.f, 1.f);
+        in.fallBoostFraction = fallBoostPct * .01f * angleWeight * rateWeight;
+    }
     return pid.update(in, dt);
 }
 

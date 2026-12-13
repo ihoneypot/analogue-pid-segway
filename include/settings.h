@@ -60,6 +60,7 @@ struct HoldConfig {
     bool enabled = false;
     float gain = 1, maxSpeed = .05f;
 };
+constexpr int defaultMotorRampMs = 15;
 struct Settings {
     ControllerKind controller = ControllerKind::Digital;
     int controlHz = 200, telemetryHz = 25;
@@ -72,6 +73,9 @@ struct Settings {
     EncoderConfig encoders{};
     SpeedConfig speed{};
     HoldConfig hold{};
+    // Keep new fields at the end so earlier saved records remain readable.
+    int motorRampMs = defaultMotorRampMs;
+    int fallBoostPct = 15;
 
     PIDConfig& pid() {
         if (controller == ControllerKind::Analog) return analog;
@@ -125,6 +129,8 @@ void settingFields(S& s, Visit f) {
     f("accelBiasY", s.imu.accelBias[1], -.5, .5);
     f("accelBiasZ", s.imu.accelBias[2], -.5, .5);
     f("pwmHz", s.motor.frequency, 500, 12000);
+    f("motorRampMs", s.motorRampMs, 1, 120);
+    f("fallBoostPct", s.fallBoostPct, 0, 25);
     f("leftComp", s.motor.left.compensation, .25, 2);
     f("rightComp", s.motor.right.compensation, .25, 2);
     f("leftMin", s.motor.left.minimum, 0, .5);
