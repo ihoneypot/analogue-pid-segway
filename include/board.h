@@ -2,8 +2,8 @@
 #include <cstddef>
 
 namespace board {
-    constexpr char version[] = "0.1.26";
-    constexpr char dashboardVersion[] = "16\n";
+    constexpr char version[] = "0.1.27";
+    constexpr char dashboardVersion[] = "17\n";
     #ifndef SEGWAY_AP_SSID
     #define SEGWAY_AP_SSID "Segway-ESP32"
     #endif

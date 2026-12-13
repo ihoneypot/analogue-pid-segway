@@ -1,4 +1,5 @@
 #include "balance.h"
+#include "hardware.h"
 #include "controllers.h"
 #include "websocket_output.h"
 #include <cassert>
@@ -23,6 +24,28 @@ public:
     float commandLimit() const override { return .6f; }
     MotorTelemetry sample;
 };
+
+void motionAwareFusion() {
+    ImuSample level{{0, 0, 1.115f}, {}, true};
+    ImuConfig c;
+    ImuCalibration calibration;
+    calibration.start(CalibrationMode::Level);
+    assert(calibration.sample(level, 2, c) == 0);
+    assert(calibration.sample(level, 2, c) == 1);
+    SensorFusion fusion;
+    auto tilt = fusion.update(level, c, .005f, false);
+    assert(tilt.valid && std::abs(tilt.accelNorm - 1) < .001f);
+    auto moving = level;
+    moving.accel[0] = .17f;
+    moving.gyro[1] = 30;
+    for (int i = 0; i < 40; ++i) tilt = fusion.update(moving, c, .005f, true);
+    assert(tilt.accel > 9 && tilt.accelWeight < .1f && tilt.angle < -5.2f);
+    assert(std::abs(tilt.integrated + 6.f) < .01f);
+    for (int i = 0; i < 200; ++i) tilt = fusion.update(level, c, .005f, false);
+    assert(tilt.accelWeight == 1 && std::abs(tilt.angle) < .02f);
+    assert(!fusion.update({}, c, .005f, true).valid);
+    assert(fusion.update(level, c, .005f, false).angle == 0);
+}
 
 void telemetrySendRate() {
     TelemetrySendRate rate;
@@ -130,6 +153,7 @@ void autonomousBalance() {
 }
 
 int main() {
+    motionAwareFusion();
     telemetrySendRate();
     partialWebSocketWrites();
     autonomousBalance();

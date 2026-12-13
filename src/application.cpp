@@ -451,7 +451,7 @@ void Application::frame(uint64_t now, float dt, uint64_t dtUs) {
             imuReady_ = raw.valid;
             sample_[ImuUs] = esp_timer_get_time() - before;
         }
-        inclination = fusion_.update(raw, settings_.imu, dt);
+        inclination = fusion_.update(raw, settings_.imu, dt, mode_.armed());
         in = {0, inclination.angle, inclination.rate, now, inclination.valid};
     }
     sample_[AccelAngle] = inclination.accel;
@@ -566,6 +566,8 @@ void Application::collect(const ImuSample& raw, const Inclination& tilt, const P
     }
     sample_[AccelAngle] = tilt.accel;
     sample_[SideTilt] = tilt.sideways;
+    sample_[AccelNorm] = tilt.accelNorm;
+    sample_[AccelWeight] = tilt.accelWeight;
     sample_[GyroAngle] = tilt.integrated;
     sample_[Angle] = in.valid ? in.angle : NAN;
     sample_[Rate] = in.valid ? in.rate : NAN;

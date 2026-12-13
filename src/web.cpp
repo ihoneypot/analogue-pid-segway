@@ -230,6 +230,9 @@ JsonText schema(const Status& status, uint32_t bootId, const char* resetReason, 
             (i == Angle || i == Rate || i == MeasuredAngle || i == Left || i == Right)) {
             source = Source::Simulated;
         }
+        if (status.settings.controller == ControllerKind::Simulation && (i == AccelNorm || i == AccelWeight)) {
+            source = Source::Unavailable;
+        }
         if (i == P || i == I || i == D || i == Integral || i == Derivative) {
             if (status.settings.controller == ControllerKind::Analog) source = status.sample.pidTerms;
         }

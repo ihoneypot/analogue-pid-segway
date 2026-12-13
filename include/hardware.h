@@ -21,12 +21,12 @@ private:
 struct Inclination {
     float accel = NAN, integrated = NAN, angle = NAN, rate = NAN;
     bool valid = false, gravityValid = false;
-    float sideways = NAN;
+    float sideways = NAN, accelNorm = NAN, accelWeight = NAN;
 };
 
 class SensorFusion {
 public:
-    Inclination update(const ImuSample&, const ImuConfig&, float dt);
+    Inclination update(const ImuSample&, const ImuConfig&, float dt, bool armed);
     void reset() { *this = {}; }
     static float gravityAngle(const ImuSample&, const ImuConfig&);
 private:

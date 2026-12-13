@@ -19,6 +19,10 @@ On the DOIT ESP32 DevKit V1, control initialization and the balance task run on 
 
 `Application` injects PID and motor implementations. `BalanceController` uses the common interfaces in `interfaces.h`. Settings validate against both value ranges and cross-field constraints. Controller switches require disabled outputs and preserve distinct PID profiles.
 
+## Pitch estimation
+
+When disarmed the complementary filter uses the configured time constant and valid gravity readings for alignment. While armed the gyro predicts pitch. The filter reduces accelerometer influence as the pitch disagreement, angular rate or departure from 1 g grows. The correction is capped at 4°/s, independently of gyro motion. The existing lateral tilt and upright checks still use the gravity measurements directly. In Diagnostics and CSV, `AccelNorm` is the magnitude after bias correction and `AccelWeight` is the fraction of the normal accelerometer correction applied. Check the norm with the chassis stationary. Use level calibration for a sensor aligned with the chassis before setting upright zero.
+
 ## Autonomous operation
 
 `Application` starts the control task before networking. Boot gyro calibration averages two seconds of stationary data and preserves stored accelerometer offsets, mechanical zero and neutral angle. `BalanceMode` enters **WAITING_UPRIGHT** with motor outputs and PID integration disabled. Filtered and gravity-derived pitch must both remain within the activation window around neutral, sideways inclination must be within the same window around level, and pitch rate must stay below 5°/s. The window defaults to ±3° and the configurable confirmation time defaults to 500 ms. Leaving the window resets confirmation. Both automatic and manual activation of the physical controller use this gate and begin correction toward the stored neutral angle on the first active frame.

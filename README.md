@@ -57,7 +57,7 @@ Fresh settings and upgrades start with automatic activation off. The JGB37-520 u
 The host-side smoke check covers PID limits, simulated input, startup and fault transitions, neutral correction, drive timeouts, ramps and steering priority.
 
 ```sh
-c++ -std=c++17 -Iinclude test/smoke.cpp src/controllers.cpp src/balance.cpp -o /tmp/segway-smoke
+c++ -std=c++17 -Iinclude test/smoke.cpp src/controllers.cpp src/balance.cpp src/fusion.cpp -o /tmp/segway-smoke
 /tmp/segway-smoke
 ```
 
