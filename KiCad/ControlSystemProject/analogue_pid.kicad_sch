@@ -3776,7 +3776,7 @@
 				)
 			)
 		)
-		(property "Value" "10K"
+		(property "Value" "100K"
 			(at 101.092 69.85 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3855,7 +3855,7 @@
 				)
 			)
 		)
-		(property "Value" "10K"
+		(property "Value" "80K"
 			(at 101.092 140.97 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4013,7 +4013,7 @@
 				)
 			)
 		)
-		(property "Value" "C_Small"
+		(property "Value" "1000n"
 			(at 88.9063 161.29 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4171,7 +4171,7 @@
 				)
 			)
 		)
-		(property "Value" "10K"
+		(property "Value" "100K"
 			(at 75.692 95.25 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6285,7 +6285,7 @@
 				)
 			)
 		)
-		(property "Value" "10K"
+		(property "Value" "1K"
 			(at 76.962 162.56 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8611,7 +8611,7 @@
 				)
 			)
 		)
-		(property "Value" "C_Small"
+		(property "Value" "100n"
 			(at 106.426 74.676 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -9196,7 +9196,7 @@
 				)
 			)
 		)
-		(property "Value" "C_Small"
+		(property "Value" "220n"
 			(at 122.428 175.006 90)
 			(show_name no)
 			(do_not_autoplace no)
