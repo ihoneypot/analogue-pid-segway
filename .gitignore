@@ -4,3 +4,5 @@
 # Written into src/ by the pioarduino build
 src/idf_component.yml
 src/idf_component.yml.orig
+# KiCad lock files
+*.lck
