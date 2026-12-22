@@ -661,6 +661,10 @@
     [
       "07b8b177-f758-4cdd-a79c-492b8cad3a52",
       "Accel+Gyro"
+    ],
+    [
+      "e91a2a78-d9ae-436a-8f09-1f9a1ad3091e",
+      "Power"
     ]
   ],
   "text_variables": {},

@@ -1904,6 +1904,98 @@
 			)
 		)
 	)
+	(sheet
+		(at 76.2 95.25)
+		(size 24.13 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "e91a2a78-d9ae-436a-8f09-1f9a1ad3091e")
+		(property "Sheetname" "Power"
+			(at 76.2 94.2844 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.778 1.778)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "power.kicad_sch"
+			(at 76.2 116.1546 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104"
+					(page "7")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 45.72 121.92)
+		(size 24.13 20.32)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "c3e4a987-8985-4865-b8ae-bf002b60a090")
+		(property "Sheetname" "Digital Pot ALT"
+			(at 45.72 120.9544 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.778 1.778)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "digital_pot_alt.kicad_sch"
+			(at 45.72 142.8246 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104"
+					(page "8")
+				)
+			)
+		)
+	)
 	(sheet_instances
 		(path "/"
 			(page "1")
