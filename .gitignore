@@ -6,3 +6,5 @@ src/idf_component.yml
 src/idf_component.yml.orig
 # KiCad lock files
 *.lck
+# KiCad local history
+.history/

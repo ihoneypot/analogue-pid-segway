@@ -1675,6 +1675,52 @@
 		)
 	)
 	(sheet
+		(at 45.72 95.25)
+		(size 22.86 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "07b8b177-f758-4cdd-a79c-492b8cad3a52")
+		(property "Sheetname" "Accel+Gyro"
+			(at 45.72 94.2844 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.778 1.778)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "AccelGyro.kicad_sch"
+			(at 45.72 116.1546 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104"
+					(page "6")
+				)
+			)
+		)
+	)
+	(sheet
 		(at 76.2 39.37)
 		(size 22.86 22.86)
 		(exclude_from_sim no)
@@ -1808,6 +1854,52 @@
 			(project "ControlSystemProject"
 				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104"
 					(page "4")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 76.2 68.58)
+		(size 24.13 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "b130f58a-f14e-498d-b1e6-8d7c5c8a7bc9")
+		(property "Sheetname" "H-Bridge"
+			(at 76.2 67.6144 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.778 1.778)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "hbridge.kicad_sch"
+			(at 76.2 89.4846 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104"
+					(page "5")
 				)
 			)
 		)
