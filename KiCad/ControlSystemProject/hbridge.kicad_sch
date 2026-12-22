@@ -2373,7 +2373,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "0554799d-2ba3-4ee4-acf5-786dd03b8b57")
-		(property "Reference" "J1"
+		(property "Reference" "J4"
 			(at 191.77 53.3399 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2448,7 +2448,7 @@
 		(instances
 			(project "ControlSystemProject"
 				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/b130f58a-f14e-498d-b1e6-8d7c5c8a7bc9"
-					(reference "J1")
+					(reference "J4")
 					(unit 1)
 				)
 			)
@@ -2913,7 +2913,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "6786082c-0ac7-4859-a493-ed4716328a6e")
-		(property "Reference" "J2"
+		(property "Reference" "J5"
 			(at 191.77 60.9599 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2988,7 +2988,7 @@
 		(instances
 			(project "ControlSystemProject"
 				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/b130f58a-f14e-498d-b1e6-8d7c5c8a7bc9"
-					(reference "J2")
+					(reference "J5")
 					(unit 1)
 				)
 			)
@@ -3744,7 +3744,7 @@
 		(in_pos_files yes)
 		(dnp no)
 		(uuid "d90f0a02-a584-4ccb-bc41-5c4215b3de7d")
-		(property "Reference" "C3"
+		(property "Reference" "C6"
 			(at 106.68 62.992 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3806,7 +3806,7 @@
 		(instances
 			(project "ControlSystemProject"
 				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/b130f58a-f14e-498d-b1e6-8d7c5c8a7bc9"
-					(reference "C3")
+					(reference "C6")
 					(unit 1)
 				)
 			)
