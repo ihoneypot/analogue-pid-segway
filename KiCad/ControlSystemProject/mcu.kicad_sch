@@ -3714,7 +3714,7 @@
 				)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Segway:ESP32_DevKit_V1_30pin"
 			(at 144.78 86.36 0)
 			(hide yes)
 			(show_name no)
