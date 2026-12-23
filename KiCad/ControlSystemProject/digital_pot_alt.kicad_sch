@@ -2400,7 +2400,7 @@
 		)
 		(uuid "356a2738-fb43-40aa-92e1-9582f5f9f8e7")
 	)
-	(text "ALTERNATIVE to the Digital Pot page, for the Analogue PID ALT page. Not on the board and not in the BOM until the crew chooses it."
+	(text "5 V pots for the single-supply PID, used on the board. The original page is Digital Pot OG (not on the board)."
 		(exclude_from_sim no)
 		(at 17.78 20.32 0)
 		(effects
@@ -2422,7 +2422,7 @@
 		)
 		(uuid "a49ba8d4-7dec-4ffa-9213-2bbc908c34c8")
 	)
-	(text "Every pot pin must stay between 0 V and +5 V.\nUse it with the Analogue PID ALT page only."
+	(text "Every pot pin must stay between 0 V and +5 V.\nUse it with the Analogue PID page."
 		(exclude_from_sim no)
 		(at 172.72 142.24 0)
 		(effects

@@ -1435,8 +1435,8 @@
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
+		(in_bom no)
+		(on_board no)
 		(in_pos_files yes)
 		(dnp no)
 		(fields_autoplaced yes)
@@ -1520,8 +1520,8 @@
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
+		(in_bom no)
+		(on_board no)
 		(in_pos_files yes)
 		(dnp no)
 		(fields_autoplaced yes)
@@ -1770,8 +1770,8 @@
 		(at 45.72 39.37)
 		(size 22.86 22.86)
 		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
+		(in_bom no)
+		(on_board no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(stroke
@@ -1782,7 +1782,7 @@
 			(color 0 0 0 0)
 		)
 		(uuid "6dd01ae1-bfc3-4767-b0f1-6a5a2c73b251")
-		(property "Sheetname" "Analogue PID"
+		(property "Sheetname" "Analogue PID OG"
 			(at 45.72 38.4044 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1816,8 +1816,8 @@
 		(at 45.72 68.58)
 		(size 22.86 20.32)
 		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
+		(in_bom no)
+		(on_board no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(stroke
@@ -1828,7 +1828,7 @@
 			(color 0 0 0 0)
 		)
 		(uuid "7c899254-4ec0-43ee-bdb1-3d13f7b07849")
-		(property "Sheetname" "Digital Pot"
+		(property "Sheetname" "Digital Pot OG"
 			(at 45.72 67.6144 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1954,8 +1954,8 @@
 		(at 45.72 121.92)
 		(size 24.13 20.32)
 		(exclude_from_sim no)
-		(in_bom no)
-		(on_board no)
+		(in_bom yes)
+		(on_board yes)
 		(dnp no)
 		(fields_autoplaced yes)
 		(stroke
@@ -1966,7 +1966,7 @@
 			(color 0 0 0 0)
 		)
 		(uuid "c3e4a987-8985-4865-b8ae-bf002b60a090")
-		(property "Sheetname" "Digital Pot ALT"
+		(property "Sheetname" "Digital Pot"
 			(at 45.72 120.9544 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2000,8 +2000,8 @@
 		(at 76.2 121.92)
 		(size 24.13 20.32)
 		(exclude_from_sim no)
-		(in_bom no)
-		(on_board no)
+		(in_bom yes)
+		(on_board yes)
 		(dnp no)
 		(fields_autoplaced yes)
 		(stroke
@@ -2012,7 +2012,7 @@
 			(color 0 0 0 0)
 		)
 		(uuid "5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901")
-		(property "Sheetname" "Analogue PID ALT"
+		(property "Sheetname" "Analogue PID"
 			(at 76.2 120.9544 0)
 			(show_name no)
 			(do_not_autoplace no)

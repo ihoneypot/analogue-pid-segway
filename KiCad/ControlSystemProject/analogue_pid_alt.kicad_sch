@@ -5,10 +5,10 @@
 	(uuid "c701627c-f8b5-4c92-bc6c-7a2d5cb9475c")
 	(paper "A3")
 	(title_block
-		(title "PID ALT, single +5 V supply")
+		(title "PID, single +5 V supply")
 		(date "2026-12-23")
 		(rev "1")
-		(comment 1 "Alternative to the Analogue PID page")
+		(comment 1 "Replaces the Analogue PID OG page")
 	)
 	(lib_symbols
 		(symbol "Device:R"
@@ -1256,7 +1256,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "ALTERNATIVE to the Analogue PID page: single +5 V supply. Not on the board and not in the BOM until the crew chooses it."
+	(text "Single +5 V PID, used on the board. The original +/-12 V page is Analogue PID OG (not on the board)."
 		(exclude_from_sim no)
 		(at 17.78 20.32 0)
 		(effects
@@ -1267,7 +1267,7 @@
 		)
 		(uuid "9076b3f6-d6dd-488e-a1f8-187153a895b4")
 	)
-	(text "Zero signal is VREF = 2.5 V, not 0 V. Use it together with the Digital Pot ALT page (pots on +5 V)."
+	(text "Zero signal is VREF = 2.5 V, not 0 V. Use it together with the Digital Pot page (pots on +5 V)."
 		(exclude_from_sim no)
 		(at 17.78 25.4 0)
 		(effects
@@ -4556,7 +4556,7 @@
 		)
 		(uuid "a59124fc-c272-42ae-a0f2-f12f623732e3")
 	)
-	(text "PID  same topology and values as the Analogue PID page"
+	(text "PID  same topology and values as the Analogue PID OG page"
 		(exclude_from_sim no)
 		(at 143.51 36.83 0)
 		(effects
