@@ -9093,5 +9093,918 @@
 		(color 0 0 0 0)
 		(uuid "0fda410c-1e21-4a03-a1b8-cc33ae7f6e40")
 	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 149.86 256.54 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "3ac69e2a-c205-5a38-9d12-198755c380d0")
+		(property "Reference" "TP12"
+			(at 152.4 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 152.4 254 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm"
+			(at 149.86 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 149.86 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "d63b59b7-a9cf-562f-9807-564fd9f55ed3")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP12")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 149.86 256.54)
+			(xy 149.86 259.08)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b65b361b-e5b3-59d2-bb17-468db531fdb9")
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 149.86 259.08 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "c1632aea-e7f3-521b-812c-5019dab66c1a")
+		(property "Reference" "#PWR220"
+			(at 149.86 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "GND"
+			(at 149.86 262.88 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 149.86 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 149.86 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "e770e955-58c7-5543-93c5-09c8972318af")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "#PWR220")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 166.37 256.54 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "c3234a90-5680-5d09-8476-0efe33d7b73e")
+		(property "Reference" "TP13"
+			(at 168.91 251.46 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 168.91 254 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm"
+			(at 166.37 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 166.37 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "84c13919-37f9-5fd4-aaa6-b58b4f8e9e44")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP13")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 166.37 256.54)
+			(xy 166.37 259.08)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e9caf7d6-1ac3-53a1-a38d-85785ff8e101")
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 166.37 259.08 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "9d5b0be3-cd0f-5920-b985-d8fbef1c343e")
+		(property "Reference" "#PWR221"
+			(at 166.37 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "GND"
+			(at 166.37 262.88 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 166.37 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 166.37 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "398dc019-69f4-5e3b-a939-096a0f0fd5d8")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "#PWR221")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 182.88 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "5cded1bb-8ac5-56cc-aed7-1fd01fedb1ee")
+		(property "Reference" "TP14"
+			(at 185.42 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "V_BAT"
+			(at 185.42 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_D1.5mm"
+			(at 182.88 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 182.88 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "b7227e62-c3be-5c31-bdfe-29229051a381")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP14")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 182.88 259.08)
+			(xy 182.88 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0b7a62d9-54e8-5991-b115-6462dbafc45a")
+	)
+	(global_label "V_BAT"
+		(shape passive)
+		(at 182.88 256.54 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "441b2516-fa4d-57ce-ba15-cf0501428f25")
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 199.39 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "76fb1473-761d-55e0-aad0-d3ec5a1ff971")
+		(property "Reference" "TP15"
+			(at 201.93 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "+5V"
+			(at 201.93 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_D1.5mm"
+			(at 199.39 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 199.39 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "f0c35941-2d23-5776-ba0b-20f17a108af6")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP15")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 199.39 259.08)
+			(xy 199.39 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "a42ad113-0350-569d-8403-ece455426434")
+	)
+	(symbol
+		(lib_id "power:+5V")
+		(at 199.39 256.54 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "d6474cea-f54e-56d6-abde-2afd2744713b")
+		(property "Reference" "#PWR222"
+			(at 199.39 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "+5V"
+			(at 199.39 252.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 199.39 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 199.39 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "79957097-3596-528c-b1ba-2f9a8301aefe")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "#PWR222")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 215.9 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "b17775c6-da2b-5360-9457-56e165569aad")
+		(property "Reference" "TP16"
+			(at 218.44 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "+3V3"
+			(at 218.44 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm"
+			(at 215.9 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 215.9 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "b0d3826d-92f9-530d-961d-4621cfa5891e")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP16")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 215.9 259.08)
+			(xy 215.9 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6b4dcd24-4315-5e77-9fd6-a907dd408264")
+	)
+	(symbol
+		(lib_id "power:+3V3")
+		(at 215.9 256.54 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "dc5f3e14-cfa7-55ac-b3f7-d103227eabbb")
+		(property "Reference" "#PWR223"
+			(at 215.9 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "+3V3"
+			(at 215.9 252.74 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 215.9 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 215.9 256.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "52f91170-a53d-5007-89e1-2aa1ffdbfe77")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "#PWR223")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 232.41 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "f07778ec-c03d-5ed2-85be-77c4ca7c32f2")
+		(property "Reference" "TP17"
+			(at 234.95 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "VREF"
+			(at 234.95 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_D1.5mm"
+			(at 232.41 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 232.41 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "d942b52e-ae1f-59d1-b7ad-fcbec1fd8596")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP17")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 232.41 259.08)
+			(xy 232.41 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b907b71b-f4a3-5446-83cc-61349215b8fc")
+	)
+	(label "VREF"
+		(at 232.41 256.54 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "a50f2fc2-8bf6-5ad4-9c4d-5debf20b4126")
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 248.92 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "7b76ac23-5e64-55f4-a6fe-069be154060f")
+		(property "Reference" "TP18"
+			(at 251.46 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "P output"
+			(at 251.46 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_D1.5mm"
+			(at 248.92 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 248.92 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "6e2c9dbf-b066-5190-9771-77fc0343a482")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP18")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 248.92 259.08)
+			(xy 248.92 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2510ea14-cb01-5880-9c80-e571ace24830")
+	)
+	(global_label "POT_P_OUT"
+		(shape passive)
+		(at 248.92 256.54 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "b70bb1a3-c1bf-59e2-8eab-d9db40dc91e6")
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 265.43 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "9e82aa5a-2072-5f92-8c31-2359f4f3614c")
+		(property "Reference" "TP19"
+			(at 267.97 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "I output"
+			(at 267.97 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_D1.5mm"
+			(at 265.43 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 265.43 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "ec5647d9-9b3a-5341-b946-794acc5e8faa")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP19")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 265.43 259.08)
+			(xy 265.43 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "91ca0158-b32b-54df-af8a-d08e76da32f9")
+	)
+	(global_label "POT_I_OUT"
+		(shape passive)
+		(at 265.43 256.54 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "c603e6e2-f176-5b89-9a09-be511f19df70")
+	)
+	(symbol
+		(lib_id "Connector:TestPoint")
+		(at 281.94 259.08 180)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "22e6cafe-064e-5ed3-8bbb-6480011733de")
+		(property "Reference" "TP20"
+			(at 284.48 261.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "D output"
+			(at 284.48 264.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_D1.5mm"
+			(at 281.94 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 281.94 259.08 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "1b4fcd6a-b007-5719-9115-4a96824bc952")
+		)
+		(instances
+			(project "ControlSystemProject"
+				(path "/dfc376fa-0ade-49f3-aba6-adb3e72ac104/5d0c7a52-6a0f-4b0e-9d1c-2f5f4a7be901"
+					(reference "TP20")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 281.94 259.08)
+			(xy 281.94 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c8a6a025-06da-5d17-b349-110e19f7b15b")
+	)
+	(global_label "POT_D_OUT"
+		(shape passive)
+		(at 281.94 256.54 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "a49beeb8-6ba7-5e44-93fb-ea400e2baa21")
+	)
+	(rectangle
+		(start 142.24 236.22)
+		(end 297.18 271.78)
+		(stroke
+			(width 0)
+			(type dash)
+		)
+		(fill
+			(type none)
+		)
+		(uuid "dbf6fab1-6959-54f1-b52f-664fc6d05ccc")
+	)
+	(text "TEST POINTS"
+		(exclude_from_sim no)
+		(at 143.51 240.03 0)
+		(effects
+			(font
+				(size 2 2)
+			)
+			(justify left bottom)
+		)
+		(uuid "64579549-86ec-5c15-9b71-767d88570003")
+	)
 	(embedded_fonts no)
 )
